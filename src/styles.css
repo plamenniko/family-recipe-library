@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f3eee6;
+  --surface: #fffaf4;
+  --fg: #2a2118;
+  --muted: #6f6256;
+  --primary: #c2542a;
+  --primary-fg: #fffaf4;
+  --herb: #2f6b45;
+  --line: #e3d5c4;
+  --accent: #f4e4cf;
+  --danger: #9c2f22;
+  --shadow: 0 18px 40px rgb(42 33 24 / 8%);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #171310;
+  --surface: #241c17;
+  --fg: #f6f0e8;
+  --muted: #cbbbaa;
+  --primary: #e08a55;
+  --primary-fg: #241c17;
+  --herb: #8fbf9a;
+  --line: #3c3129;
+  --accent: #322820;
+  --danger: #ffb4a8;
+  --shadow: 0 18px 40px rgb(0 0 0 / 28%);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-herb: var(--herb);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --shadow-card: var(--shadow);
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

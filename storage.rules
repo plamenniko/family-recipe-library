@@ -1,0 +1,31 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isActive() {
+      return signedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.status == "active";
+    }
+    function shareData(shareId) {
+      return firestore.get(/databases/(default)/documents/sharedRecipes/$(shareId)).data;
+    }
+    match /user-images/{uid}/{imageId} {
+      allow read: if isActive() && request.auth.uid == uid;
+      allow write: if isActive()
+        && request.auth.uid == uid
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /shared-images/{shareId}/{imageId} {
+      allow read: if isActive()
+        && shareData(shareId).revoked == false
+        && (request.auth.uid == shareData(shareId).ownerId || request.auth.uid in shareData(shareId).recipientIds);
+      allow write: if false;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

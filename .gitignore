@@ -1,0 +1,15 @@
+node_modules/
+functions/node_modules/
+functions/lib/
+.vercel/
+dist/
+.output/
+artifacts/
+.grok/
+.tanstack/
+screenshots/
+.env
+.env.*
+*.log
+.project_id
+.node_modules.lock

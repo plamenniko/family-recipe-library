@@ -1,0 +1,140 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function userData() {
+      return get(userPath(request.auth.uid)).data;
+    }
+    function active() {
+      return signedIn() && userData().status == "active";
+    }
+    function isOwner() {
+      return active() && userData().role == "owner";
+    }
+    function sharePath(id) {
+      return /databases/$(database)/documents/sharedRecipes/$(id);
+    }
+    function canReadShare(id) {
+      let data = get(sharePath(id)).data;
+      return active()
+        && data.revoked == false
+        && !data.keys().hasAny(["sourceUrl", "sourcePlatform", "notes", "extractionStatus", "extractionNote", "extractionMeta", "embed", "videoUrl"])
+        && (request.auth.uid == data.ownerId || request.auth.uid in data.recipientIds);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow create: if false;
+      allow delete: if false;
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.invitationId == resource.data.invitationId;
+    }
+
+    match /handles/{handle} {
+      allow get: if active();
+      allow list: if false;
+      allow write: if false;
+    }
+
+    match /invitations/{id} {
+      allow read, write: if false;
+    }
+
+    match /recipes/{id} {
+      allow read: if active() && resource.data.ownerId == request.auth.uid;
+      allow create: if active()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.ingredients is list
+        && request.resource.data.steps is list;
+      allow update: if active()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == request.auth.uid;
+      allow delete: if active() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /sharedRecipes/{id} {
+      allow read: if active()
+        && resource.data.revoked == false
+        && !resource.data.keys().hasAny(["sourceUrl", "sourcePlatform", "notes", "extractionStatus", "extractionNote", "extractionMeta", "embed", "videoUrl"])
+        && (request.auth.uid == resource.data.ownerId || request.auth.uid in resource.data.recipientIds);
+      allow write: if false;
+
+      match /comments/{commentId} {
+        allow read: if canReadShare(id);
+        allow create: if canReadShare(id)
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() < 2000;
+        allow update, delete: if false;
+      }
+
+      match /likes/{uid} {
+        allow read: if canReadShare(id);
+        allow create, delete: if canReadShare(id) && request.auth.uid == uid;
+        allow update: if false;
+      }
+    }
+
+    match /shoppingLists/{uid} {
+      allow read: if active() && (request.auth.uid == uid || request.auth.uid in resource.data.memberIds);
+      allow create: if active()
+        && request.auth.uid == uid
+        && request.resource.data.ownerId == uid
+        && request.resource.data.memberIds is list;
+      allow update: if active()
+        && resource.data.ownerId == uid
+        && (request.auth.uid == uid || request.auth.uid in resource.data.memberIds)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && (request.auth.uid == uid || request.resource.data.memberIds == resource.data.memberIds);
+      allow delete: if active() && request.auth.uid == uid;
+
+      match /items/{itemId} {
+        function parentOk() {
+          let list = get(/databases/$(database)/documents/shoppingLists/$(uid)).data;
+          return active() && (request.auth.uid == uid || request.auth.uid in list.memberIds);
+        }
+        allow read: if parentOk();
+        allow create, update: if parentOk()
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0;
+        allow delete: if parentOk();
+      }
+    }
+
+    match /familyGroups/{id} {
+      allow read: if active() && request.auth.uid in resource.data.memberIds;
+      allow create: if active()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.memberIds.size() == 1;
+      allow update, delete: if false;
+    }
+
+    match /friendRequests/{id} {
+      allow read: if active() && (resource.data.fromId == request.auth.uid || resource.data.toId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /friendships/{id} {
+      allow read: if active() && request.auth.uid in resource.data.userIds;
+      allow write: if false;
+    }
+
+    match /blocks/{id} {
+      allow read: if active() && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+  }
+}
