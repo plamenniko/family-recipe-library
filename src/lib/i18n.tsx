@@ -263,6 +263,8 @@ const en = {
   webPasteHint: "Paste the ingredients and steps, one line each",
   webStructure: "Use this text",
   webGoogle: "Open this search on Google",
+  frameBlocked: "This site does not allow its page to be shown here.",
+  noDishPhoto: "No dish photo on this page",
   addSheetRecipe: "Add a recipe",
   addSheetRecipeHint: "Search the web, or paste a link",
   addSheetBook: "Add a cookbook",

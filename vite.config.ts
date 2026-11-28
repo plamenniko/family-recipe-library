@@ -148,7 +148,7 @@ function readPagePlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const raw = req.url ?? "";
-        if (!raw.startsWith("/api/read")) return next();
+        if (!raw.startsWith("/api/read") && !raw.startsWith("/api/image")) return next();
         try {
           const target = new URL(raw, "http://127.0.0.1").searchParams.get("url") ?? "";
           const page = new URL(target);
@@ -160,15 +160,36 @@ function readPagePlugin(): Plugin {
           const response = await fetch(page, {
             redirect: "follow",
             signal: AbortSignal.timeout(8000),
-            headers: { "user-agent": "FamilyRecipeLibrary/1.0 (recipe text only; no media download)" },
+            headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36", accept: raw.startsWith("/api/image") ? "image/*" : "text/html" },
           });
           const type = response.headers.get("content-type") || "";
+          if (raw.startsWith("/api/image")) {
+            if (!type.startsWith("image/")) {
+              res.statusCode = 415;
+              res.end("not-image");
+              return;
+            }
+            const bytes = Buffer.from(await response.arrayBuffer());
+            if (bytes.length < 64 || bytes.length > 8_000_000) {
+              res.statusCode = 415;
+              res.end("not-image");
+              return;
+            }
+            res.setHeader("content-type", type.split(";")[0]);
+            res.setHeader("cache-control", "no-store");
+            res.end(bytes);
+            return;
+          }
           if (type.startsWith("video/") || type.startsWith("audio/")) {
             res.statusCode = 415;
             res.end("media");
             return;
           }
-          const text = (await response.text()).slice(0, 400_000);
+          const xfo = response.headers.get("x-frame-options") ?? "";
+          const csp = response.headers.get("content-security-policy") ?? "";
+          const ancestors = /frame-ancestors\s+([^;]+)/i.exec(csp)?.[1]?.toLowerCase() ?? "";
+          const embed = /deny|sameorigin|allow-from/i.test(xfo) || (ancestors && !ancestors.includes("*")) ? "block" : "allow";
+          const text = `<!--frl-embed:${embed}-->` + (await response.text()).slice(0, 400_000);
           res.setHeader("content-type", "text/html; charset=utf-8");
           res.end(text);
         } catch {

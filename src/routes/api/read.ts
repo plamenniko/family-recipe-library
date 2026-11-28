@@ -1,6 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { isBlockedFetchHost, validateHttpUrl } from "../../../functions/src/shared/extract";
 
+function embedFrame(xfo: string, csp: string) {
+  if (/deny|sameorigin|allow-from/i.test(xfo)) return "block";
+  const ancestors = /frame-ancestors\s+([^;]+)/i.exec(csp)?.[1]?.toLowerCase() ?? "";
+  if (!ancestors) return "allow";
+  if (ancestors.includes("*")) return "allow";
+  return "block";
+}
+
 export const Route = createFileRoute("/api/read")({
   server: {
     handlers: {
@@ -25,9 +33,13 @@ export const Route = createFileRoute("/api/read")({
           if (type.startsWith("video/") || type.startsWith("audio/")) {
             return new Response("media", { status: 415 });
           }
-          const html = (await response.text()).slice(0, 1_200_000);
+          const embed = embedFrame(response.headers.get("x-frame-options") ?? "", response.headers.get("content-security-policy") ?? "");
+          const html = `<!--frl-embed:${embed}-->` + (await response.text()).slice(0, 1_200_000);
           return new Response(html, {
-            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+            headers: {
+              "content-type": "text/html; charset=utf-8",
+              "cache-control": "no-store",
+            },
           });
         } catch {
           return new Response("failed", { status: 502 });

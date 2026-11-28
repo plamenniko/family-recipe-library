@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, Field, inputClass } from "@/components/bits";
 import { useI18n } from "@/lib/i18n";
-import { browserTarget, isSearchPage, loadDishPhoto, readRecipePage, searchRecipes, type ReadRecipe } from "@/lib/read-page";
+import { browserTarget, isSearchPage, loadDishPhoto, openRecipePage, searchRecipes, type ReadRecipe } from "@/lib/read-page";
 import type { RecipeHit } from "@/lib/recipe-search";
 import { blank, ImportReview, RecipeEditor, rid, useBook, type RecipeDoc } from "@/components/private-pages";
 
@@ -25,13 +25,15 @@ export function WebBrowser() {
   const navigate = useNavigate();
   const [stage, setStage] = useState<"menu" | "add" | "search">("menu");
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState("https://www.google.com/search?igu=1&q=recipe");
+  const [page, setPage] = useState("");
+  const [embed, setEmbed] = useState<"allow" | "block" | "unknown" | "idle">("idle");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<RecipeDoc | null>(null);
   const [imported, setImported] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [pages, setPages] = useState<RecipeHit[]>([]);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const readToken = useRef(0);
 
   function toDraft(recipe: ReadRecipe, sourceUrl: string): RecipeDoc {
@@ -61,18 +63,23 @@ export function WebBrowser() {
     setDraft(null);
     setImported(false);
     setFixing(false);
-    const recipe = await readRecipePage(target);
+    const opened = await openRecipePage(target);
     if (mine !== readToken.current) return;
-    if (!recipe) {
+    setEmbed(opened.embed);
+    setPage(opened.embed === "block" ? "" : target);
+    if (!opened.recipe) {
       setBusy(false);
       setNote(t("browseUnread"));
       return;
     }
-    const imageData = recipe.imageUrl ? await loadDishPhoto(recipe.imageUrl) : null;
-    if (mine !== readToken.current) return;
-    setDraft({ ...toDraft(recipe, target), imageData });
-    setNote(t("browseGot"));
+    const recipe = opened.recipe;
+    setDraft({ ...toDraft(recipe, target), imageData: null });
+    setImported(true);
+    setNote("");
     setBusy(false);
+    const imageData = recipe.imageUrl ? (await loadDishPhoto(recipe.imageUrl)) || recipe.imageUrl : null;
+    if (mine !== readToken.current) return;
+    if (imageData) setDraft((prev) => (prev ? { ...prev, imageData } : prev));
   }
 
   function open() {
@@ -80,7 +87,8 @@ export function WebBrowser() {
     if (!text) return;
     const target = browserTarget(text);
     if (!target) return;
-    setPage(target);
+    setPage("");
+    setEmbed("idle");
     if (isSearchPage(target)) {
       readToken.current += 1;
       setDraft(null);
@@ -89,9 +97,14 @@ export function WebBrowser() {
       setBusy(false);
       setNote("");
       setPages([]);
-      void searchRecipes(text).then((hits) => {
-        setPages(hits);
-      });
+      setBusy(true);
+      void searchRecipes(text)
+        .then((hits) => {
+          setPages(hits);
+          if (!hits.length) setNote(t("browseUnread"));
+        })
+        .catch(() => setNote(t("browseUnread")))
+        .finally(() => setBusy(false));
       return;
     }
     void readPage(target);
@@ -99,7 +112,10 @@ export function WebBrowser() {
 
   function openHit(url: string) {
     setQuery(url);
-    setPage(url);
+    setPage("");
+    setEmbed("unknown");
+    setDraft(null);
+    setImported(false);
     void readPage(url);
   }
 
@@ -149,16 +165,10 @@ export function WebBrowser() {
         </div>
       </form>
       {note && <p className="text-sm text-muted">{note}</p>}
-      <iframe title={t("browseTitle")} src={page} className="h-[58vh] w-full rounded-3xl border border-line bg-surface" />
-      {draft && !imported && (
-        <div className="rounded-3xl bg-surface p-4 shadow-card">
-          <p className="text-sm text-herb">{t("browseGot")}</p>
-          <Button className="mt-3 w-full" type="button" onClick={() => setImported(true)}>{t("importFcb")}</Button>
-        </div>
-      )}
+      {busy && <p className="text-sm text-muted">{t("webReading")}</p>}
       {!imported && pages.length > 0 && (
         <div className="space-y-2">
-          <p className="text-sm text-muted">{t("browseOpen")}</p>
+          <p className="text-sm text-muted">{t("webResults")}</p>
           {pages.map((hit) => (
             <button
               key={hit.url}
@@ -170,6 +180,22 @@ export function WebBrowser() {
               <span className="shrink-0 text-sm text-muted">{hostOf(hit.url)}</span>
             </button>
           ))}
+        </div>
+      )}
+      {embed === "block" && page === "" && query.startsWith("http") && (
+        <div className="rounded-3xl border border-line bg-surface p-4">
+          <p>{t("frameBlocked")}</p>
+          <a className="mt-3 inline-flex min-h-11 items-center text-herb" href={query} target="_blank" rel="noreferrer">
+            {t("openOriginal")}
+          </a>
+        </div>
+      )}
+      {embed === "block" && page && (
+        <div className="rounded-3xl border border-line bg-surface p-4">
+          <p>{t("frameBlocked")}</p>
+          <a className="mt-3 inline-flex min-h-11 items-center text-herb" href={page} target="_blank" rel="noreferrer">
+            {t("openOriginal")}
+          </a>
         </div>
       )}
       {draft && imported && !fixing && (
@@ -186,6 +212,24 @@ export function WebBrowser() {
           <RecipeEditor recipe={draft} onChange={setDraft} onSave={() => void save()} />
           <Button type="button" tone="quiet" onClick={() => setFixing(false)}>{t("cancel")}</Button>
         </div>
+      )}
+      {page && embed !== "block" && (
+        <iframe
+          ref={frameRef}
+          title={t("browseTitle")}
+          src={page}
+          className="h-[42vh] w-full rounded-3xl border border-line bg-surface"
+          onLoad={() => {
+            const frame = frameRef.current;
+            if (!frame || !page) return;
+            try {
+              const href = frame.contentWindow?.location.href ?? "";
+              if (!href || href === "about:blank") setEmbed("block");
+            } catch {
+              setEmbed("allow");
+            }
+          }}
+        />
       )}
     </div>
   );

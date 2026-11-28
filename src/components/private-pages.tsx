@@ -705,6 +705,16 @@ function NutritionPanel({
   );
 }
 
+function DishPhoto({ src, tall = false }: { src: string | null; tall?: boolean }) {
+  const { t } = useI18n();
+  const [failed, setFailed] = useState(false);
+  const height = tall ? "h-64" : "h-56";
+  if (!src || failed) {
+    return <div className={`flex ${height} items-center justify-center rounded-3xl bg-accent px-6 text-center text-muted`}>{t("noDishPhoto")}</div>;
+  }
+  return <img src={src} alt="" referrerPolicy="no-referrer" className={`${height} w-full rounded-3xl object-cover`} onError={() => setFailed(true)} />;
+}
+
 export function ImportReview({
   recipe,
   onChange,
@@ -728,9 +738,7 @@ export function ImportReview({
         onSave();
       }}
     >
-      {recipe.imageData ? (
-        <img src={recipe.imageData} alt="" className="h-56 w-full rounded-3xl object-cover" />
-      ) : null}
+      <DishPhoto src={recipe.imageData} />
       <h1 className="font-display text-4xl">{recipe.title || t("navAdd")}</h1>
       <section>
         <h2 className="font-display text-2xl">{t("ingredients")}</h2>
@@ -940,9 +948,7 @@ export function RecipePage({ id }: { id: string }) {
   }
   return (
     <article className="space-y-5">
-      {recipe.imageData ? (
-        <img src={recipe.imageData} alt="" className="h-64 w-full rounded-3xl object-cover" />
-      ) : null}
+      <DishPhoto src={recipe.imageData} tall />
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-4xl">{recipe.title}</h1>

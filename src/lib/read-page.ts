@@ -85,6 +85,21 @@ function imageFromRecipe(node: unknown): string {
   return "";
 }
 
+function usablePhoto(url: string) {
+  if (!url) return "";
+  if (/(^|[^\w])(logo|icon|sprite|favicon|avatar|badge|emoji|pixel|spacer)([^\w]|$)/i.test(url)) return "";
+  if (/1x1|blank\.gif|spacer\.gif/i.test(url)) return "";
+  return url;
+}
+
+function itempropImage(html: string) {
+  const meta = /<meta[^>]+itemprop=["']image["'][^>]*>/i.exec(html)?.[0] ?? "";
+  const content = /content=["']([^"']+)["']/i.exec(meta)?.[1] ?? "";
+  if (content) return decode(content);
+  const img = /<img[^>]+itemprop=["']image["'][^>]*>/i.exec(html)?.[0] ?? "";
+  return decode(/src=["']([^"']+)["']/i.exec(img)?.[1] ?? "");
+}
+
 function dishImageUrl(html: string, pageUrl: string) {
   let fromLinked = "";
   const blocks = [...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
@@ -96,7 +111,11 @@ function dishImageUrl(html: string, pageUrl: string) {
       /* ignore broken json-ld */
     }
   }
-  const raw = fromLinked || metaContent(html, "og:image") || metaContent(html, "twitter:image");
+  const raw =
+    usablePhoto(fromLinked) ||
+    usablePhoto(itempropImage(html)) ||
+    usablePhoto(metaContent(html, "og:image")) ||
+    usablePhoto(metaContent(html, "twitter:image"));
   if (!raw) return "";
   try {
     const url = new URL(raw, pageUrl);
@@ -209,41 +228,62 @@ function isAppShell(html: string) {
   return title === "Family Recipe Library";
 }
 
-async function pullHtml(reader: string): Promise<string | null> {
+async function pullHtml(reader: string): Promise<{ html: string; embed: "allow" | "block" | "unknown" } | null> {
   try {
     const response = await fetch(reader, { signal: AbortSignal.timeout(12000) });
     if (!response.ok) return null;
+    const embed = embedFromHeaders(response.headers);
     const type = response.headers.get("content-type") || "";
     if (type.includes("json")) {
       const data = (await response.json()) as { contents?: string };
       if (typeof data.contents === "string" && data.contents.includes("<") && !isAppShell(data.contents)) {
-        return data.contents.slice(0, 400_000);
+        return { html: data.contents.slice(0, 400_000), embed };
       }
       return null;
     }
     if (type.startsWith("video/") || type.startsWith("audio/")) return null;
     const html = (await response.text()).slice(0, 400_000);
     if (!html.includes("<") || isAppShell(html)) return null;
-    return html;
+    const marked = /^<!--frl-embed:(allow|block)-->/.exec(html)?.[1] as "allow" | "block" | undefined;
+    return { html, embed: marked ?? embed };
   } catch {
     return null;
   }
 }
 
-export async function readRecipePage(pageUrl: string): Promise<ReadRecipe | null> {
+function embedFromHeaders(headers: Headers): "allow" | "block" | "unknown" {
+  const marked = (headers.get("x-embed-frame") || "").toLowerCase();
+  if (marked === "allow" || marked === "block") return marked;
+  const xfo = (headers.get("x-frame-options") || "").toLowerCase();
+  if (/deny|sameorigin|allow-from/.test(xfo)) return "block";
+  const csp = (headers.get("content-security-policy") || "").toLowerCase();
+  const ancestors = /frame-ancestors\s+([^;]+)/.exec(csp)?.[1] ?? "";
+  if (ancestors) return ancestors.includes("*") ? "allow" : "block";
+  return "unknown";
+}
+
+export async function openRecipePage(pageUrl: string): Promise<{ recipe: ReadRecipe | null; embed: "allow" | "block" | "unknown" }> {
   const parsed = validateHttpUrl(pageUrl);
-  if (!parsed.ok || isSearchPage(parsed.url.toString()) || isBlockedFetchHost(parsed.url.hostname)) return null;
+  if (!parsed.ok || isSearchPage(parsed.url.toString()) || isBlockedFetchHost(parsed.url.hostname)) {
+    return { recipe: null, embed: "unknown" };
+  }
   const target = parsed.url.toString();
   const base = import.meta.env.BASE_URL || "/";
   const readers = [`${base}api/read?url=${encodeURIComponent(target)}`];
   if (mayProxy(target)) readers.push(`${PROXY}${encodeURIComponent(target)}`);
   for (const reader of readers) {
-    const html = await pullHtml(reader);
-    if (!html) continue;
-    const recipe = recipeFromHtml(html, target);
-    if (recipe.recipeDetected) return recipe;
+    const pulled = await pullHtml(reader);
+    if (!pulled) continue;
+    const recipe = recipeFromHtml(pulled.html, target);
+    const embed = pulled.embed === "allow" && reader.startsWith(PROXY) ? "unknown" : pulled.embed;
+    return { recipe: recipe.recipeDetected ? recipe : null, embed };
   }
-  return null;
+  return { recipe: null, embed: "unknown" };
+}
+
+export async function readRecipePage(pageUrl: string): Promise<ReadRecipe | null> {
+  const opened = await openRecipePage(pageUrl);
+  return opened.recipe;
 }
 
 export async function searchRecipes(query: string): Promise<RecipeHit[]> {
@@ -262,7 +302,7 @@ export async function searchRecipes(query: string): Promise<RecipeHit[]> {
   }
   const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&format=rss&count=10`;
   const xml = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
-  return xml ? hitsFromFeed(xml, phrase) : [];
+  return xml ? hitsFromFeed(xml.html, phrase) : [];
 }
 
 function shrinkBlob(blob: Blob): Promise<string | null> {
@@ -303,13 +343,22 @@ export async function loadDishPhoto(imageUrl: string): Promise<string | null> {
   if (!parsed.ok || isBlockedFetchHost(parsed.url.hostname)) return null;
   const target = parsed.url.toString();
   if (!mayProxy(target)) return null;
-  try {
-    const response = await fetch(`${PROXY}${encodeURIComponent(target)}`, { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    if (blob.size < 64 || blob.size > 8_000_000) return null;
-    return await shrinkBlob(blob);
-  } catch {
-    return null;
+  const base = import.meta.env.BASE_URL || "/";
+  const readers = [`${base}api/image?url=${encodeURIComponent(target)}`];
+  readers.push(`${PROXY}${encodeURIComponent(target)}`);
+  for (const reader of readers) {
+    try {
+      const response = await fetch(reader, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) continue;
+      const type = response.headers.get("content-type") || "";
+      if (!type.startsWith("image/")) continue;
+      const blob = await response.blob();
+      if (blob.size < 64 || blob.size > 8_000_000) continue;
+      const shrunk = await shrinkBlob(blob);
+      if (shrunk) return shrunk;
+    } catch {
+      /* try the next reader */
+    }
   }
+  return null;
 }
