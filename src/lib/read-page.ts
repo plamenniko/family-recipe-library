@@ -1,4 +1,5 @@
-import { detectPlatform, parseRecipeText, recipeFromJsonLd, validateHttpUrl } from "../../functions/src/shared/extract";
+import { decodeEntities, hitsFromBing, searchPhrase, type RecipeHit } from "@/lib/recipe-search";
+import { detectPlatform, isBlockedFetchHost, parseRecipeText, recipeFromJsonLd, validateHttpUrl } from "../../functions/src/shared/extract";
 
 export type ReadRecipe = {
   ok: true;
@@ -14,26 +15,25 @@ export type ReadRecipe = {
 };
 
 function decode(value: string) {
-  return value
-    .replace(/&/g, "&")
-    .replace(/"/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .trim();
+  return decodeEntities(value);
 }
 
 function htmlToText(html: string) {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, "\n")
-    .replace(/<style[\s\S]*?<\/style>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|li|div|h\d|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&/g, "&")
-    .replace(/"/g, '"')
-    .replace(/&#39;/g, "'");
+  return decodeEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, "\n")
+      .replace(/<style[\s\S]*?<\/style>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|li|div|h\d|tr)>/gi, "\n")
+      .replace(/<[^>]+>/g, " "),
+  );
+}
+
+function usefulRecipe(title: string, ingredients: { name: string }[], steps: string[]) {
+  if (/simple page|just a moment|attention required|access denied|pardon our interruption|robot check/i.test(title)) return false;
+  const names = ingredients.filter((item) => item.name.trim().length > 1);
+  const lines = steps.map((step) => step.trim()).filter((step) => step.length > 2);
+  return title.trim().length > 1 && names.length >= 2 && lines.length >= 1;
 }
 
 export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
@@ -54,33 +54,51 @@ export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
     }
   }
   const platform = detectPlatform(pageUrl);
-  if (!linked) {
-    const parsed = parseRecipeText(htmlToText(html).slice(0, 20_000));
-    if (parsed.ingredients.length || parsed.steps.length) {
-      return {
-        ok: true,
-        title: parsed.title || title,
-        description,
-        ingredients: parsed.ingredients,
-        steps: parsed.steps,
-        prepMinutes: null,
-        cookMinutes: null,
-        servings: null,
-        recipeDetected: true,
-        platform: platform.ok ? platform.platform.label : "",
-      };
-    }
+  const fromLinked = linked
+    ? {
+        title: linked.title || title,
+        description: linked.description || description,
+        ingredients: linked.ingredients,
+        steps: linked.steps,
+        prepMinutes: linked.prepMinutes,
+        cookMinutes: linked.cookMinutes,
+        servings: linked.servings,
+      }
+    : null;
+  if (fromLinked && usefulRecipe(fromLinked.title, fromLinked.ingredients, fromLinked.steps)) {
+    return {
+      ok: true,
+      ...fromLinked,
+      recipeDetected: true,
+      platform: platform.ok ? platform.platform.label : "",
+    };
+  }
+  const parsed = parseRecipeText(htmlToText(html).slice(0, 20_000));
+  const parsedTitle = parsed.title || title;
+  if (usefulRecipe(parsedTitle, parsed.ingredients, parsed.steps)) {
+    return {
+      ok: true,
+      title: parsedTitle,
+      description,
+      ingredients: parsed.ingredients,
+      steps: parsed.steps,
+      prepMinutes: fromLinked?.prepMinutes ?? null,
+      cookMinutes: fromLinked?.cookMinutes ?? null,
+      servings: fromLinked?.servings ?? null,
+      recipeDetected: true,
+      platform: platform.ok ? platform.platform.label : "",
+    };
   }
   return {
     ok: true,
-    title: linked?.title || title,
-    description: linked?.description || description,
-    ingredients: linked?.ingredients ?? [],
-    steps: linked?.steps ?? [],
-    prepMinutes: linked?.prepMinutes ?? null,
-    cookMinutes: linked?.cookMinutes ?? null,
-    servings: linked?.servings ?? null,
-    recipeDetected: Boolean(linked && (linked.ingredients.length || linked.steps.length)),
+    title: fromLinked?.title || title,
+    description: fromLinked?.description || description,
+    ingredients: fromLinked?.ingredients ?? [],
+    steps: fromLinked?.steps ?? [],
+    prepMinutes: fromLinked?.prepMinutes ?? null,
+    cookMinutes: fromLinked?.cookMinutes ?? null,
+    servings: fromLinked?.servings ?? null,
+    recipeDetected: false,
     platform: platform.ok ? platform.platform.label : "",
   };
 }
@@ -102,38 +120,72 @@ export function browserTarget(input: string) {
   return `https://www.google.com/search?igu=1&q=${encodeURIComponent(text)}`;
 }
 
-export async function readRecipePage(pageUrl: string): Promise<ReadRecipe | null> {
-  const parsed = validateHttpUrl(pageUrl);
-  if (!parsed.ok || isSearchPage(parsed.url.toString())) return null;
-  const html = await fetchPageHtml(parsed.url.toString());
-  if (!html) return null;
-  const recipe = recipeFromHtml(html, parsed.url.toString());
-  return recipe.recipeDetected ? recipe : null;
+const PROXY = "https://proxy.cors.dev/";
+const PRIVATE_HOSTS = new Set(["youtube", "facebook", "instagram", "tiktok", "pinterest", "x"]);
+
+function mayProxy(pageUrl: string) {
+  const platform = detectPlatform(pageUrl);
+  return platform.ok && !PRIVATE_HOSTS.has(platform.platform.id);
 }
 
-async function fetchPageHtml(pageUrl: string): Promise<string | null> {
-  const base = import.meta.env.BASE_URL || "/";
-  const readers = [
-    `${base}api/read?url=${encodeURIComponent(pageUrl)}`,
-    `https://api.allorigins.win/get?url=${encodeURIComponent(pageUrl)}`,
-    pageUrl,
-  ];
-  for (const reader of readers) {
-    try {
-      const response = await fetch(reader, { signal: AbortSignal.timeout(12000) });
-      if (!response.ok) continue;
-      const type = response.headers.get("content-type") || "";
-      if (type.includes("json")) {
-        const data = (await response.json()) as { contents?: string };
-        if (typeof data.contents === "string" && data.contents.includes("<")) return data.contents.slice(0, 400_000);
-        continue;
+function isAppShell(html: string) {
+  if (html.includes("/@vite/client") || html.includes("/src/styles.css")) return true;
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1]?.trim() ?? "";
+  return title === "Family Recipe Library";
+}
+
+async function pullHtml(reader: string): Promise<string | null> {
+  try {
+    const response = await fetch(reader, { signal: AbortSignal.timeout(12000) });
+    if (!response.ok) return null;
+    const type = response.headers.get("content-type") || "";
+    if (type.includes("json")) {
+      const data = (await response.json()) as { contents?: string };
+      if (typeof data.contents === "string" && data.contents.includes("<") && !isAppShell(data.contents)) {
+        return data.contents.slice(0, 400_000);
       }
-      if (type.startsWith("video/") || type.startsWith("audio/")) return null;
-      const html = (await response.text()).slice(0, 400_000);
-      if (html.includes("<")) return html;
-    } catch {
-      /* try the next reader */
+      return null;
     }
+    if (type.startsWith("video/") || type.startsWith("audio/")) return null;
+    const html = (await response.text()).slice(0, 400_000);
+    if (!html.includes("<") || isAppShell(html)) return null;
+    return html;
+  } catch {
+    return null;
+  }
+}
+
+export async function readRecipePage(pageUrl: string): Promise<ReadRecipe | null> {
+  const parsed = validateHttpUrl(pageUrl);
+  if (!parsed.ok || isSearchPage(parsed.url.toString()) || isBlockedFetchHost(parsed.url.hostname)) return null;
+  const target = parsed.url.toString();
+  const base = import.meta.env.BASE_URL || "/";
+  const readers = [`${base}api/read?url=${encodeURIComponent(target)}`];
+  if (mayProxy(target)) readers.push(`${PROXY}${encodeURIComponent(target)}`);
+  for (const reader of readers) {
+    const html = await pullHtml(reader);
+    if (!html) continue;
+    const recipe = recipeFromHtml(html, target);
+    if (recipe.recipeDetected) return recipe;
   }
   return null;
+}
+
+export async function searchRecipes(query: string): Promise<RecipeHit[]> {
+  const phrase = searchPhrase(query);
+  if (!phrase || phrase.startsWith("http")) return [];
+  const base = import.meta.env.BASE_URL || "/";
+  try {
+    const response = await fetch(`${base}api/search?q=${encodeURIComponent(phrase)}`, { signal: AbortSignal.timeout(12000) });
+    const type = response.headers.get("content-type") || "";
+    if (response.ok && type.includes("json")) {
+      const data = (await response.json()) as { results?: RecipeHit[] };
+      if (Array.isArray(data.results) && data.results.length) return data.results;
+    }
+  } catch {
+    /* a static copy of the app has no search API */
+  }
+  const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&count=10&setlang=en`;
+  const html = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
+  return html ? hitsFromBing(html) : [];
 }

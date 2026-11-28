@@ -1,0 +1,38 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { isBlockedFetchHost, validateHttpUrl } from "../../../functions/src/shared/extract";
+
+export const Route = createFileRoute("/api/read")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        const target = new URL(request.url).searchParams.get("url") ?? "";
+        const parsed = validateHttpUrl(target);
+        if (!parsed.ok || isBlockedFetchHost(parsed.url.hostname)) {
+          return new Response("blocked", { status: 400 });
+        }
+        try {
+          const response = await fetch(parsed.url, {
+            redirect: "follow",
+            signal: AbortSignal.timeout(8000),
+            headers: {
+              accept: "text/html,application/xhtml+xml",
+              "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            },
+          });
+          const finalHost = new URL(response.url).hostname;
+          if (isBlockedFetchHost(finalHost)) return new Response("blocked", { status: 400 });
+          const type = response.headers.get("content-type") || "";
+          if (type.startsWith("video/") || type.startsWith("audio/")) {
+            return new Response("media", { status: 415 });
+          }
+          const html = (await response.text()).slice(0, 400_000);
+          return new Response(html, {
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          });
+        } catch {
+          return new Response("failed", { status: 502 });
+        }
+      },
+    },
+  },
+});

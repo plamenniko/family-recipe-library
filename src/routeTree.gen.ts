@@ -21,6 +21,8 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as PlanRouteImport } from './routes/plan'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShoppingRouteImport } from './routes/shopping'
+import { Route as ApiReadRouteImport } from './routes/api/read'
+import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as LegalDocRouteImport } from './routes/legal.$doc'
 import { Route as RecipeIdRouteImport } from './routes/recipe.$id'
@@ -86,6 +88,16 @@ const ShoppingRoute = ShoppingRouteImport.update({
   path: '/shopping',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiReadRoute = ApiReadRouteImport.update({
+  id: '/api/read',
+  path: '/api/read',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSearchRoute = ApiSearchRouteImport.update({
+  id: '/api/search',
+  path: '/api/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -120,6 +132,8 @@ export interface FileRoutesByFullPath {
   '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
+  '/api/read': typeof ApiReadRoute
+  '/api/search': typeof ApiSearchRoute
   '/invite/$token': typeof InviteTokenRoute
   '/legal/$doc': typeof LegalDocRoute
   '/recipe/$id': typeof RecipeIdRoute
@@ -138,6 +152,8 @@ export interface FileRoutesByTo {
   '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
+  '/api/read': typeof ApiReadRoute
+  '/api/search': typeof ApiSearchRoute
   '/invite/$token': typeof InviteTokenRoute
   '/legal/$doc': typeof LegalDocRoute
   '/recipe/$id': typeof RecipeIdRoute
@@ -157,6 +173,8 @@ export interface FileRoutesById {
   '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
+  '/api/read': typeof ApiReadRoute
+  '/api/search': typeof ApiSearchRoute
   '/invite/$token': typeof InviteTokenRoute
   '/legal/$doc': typeof LegalDocRoute
   '/recipe/$id': typeof RecipeIdRoute
@@ -177,6 +195,8 @@ export interface FileRouteTypes {
     | '/plan'
     | '/settings'
     | '/shopping'
+    | '/api/read'
+    | '/api/search'
     | '/invite/$token'
     | '/legal/$doc'
     | '/recipe/$id'
@@ -195,6 +215,8 @@ export interface FileRouteTypes {
     | '/plan'
     | '/settings'
     | '/shopping'
+    | '/api/read'
+    | '/api/search'
     | '/invite/$token'
     | '/legal/$doc'
     | '/recipe/$id'
@@ -213,6 +235,8 @@ export interface FileRouteTypes {
     | '/plan'
     | '/settings'
     | '/shopping'
+    | '/api/read'
+    | '/api/search'
     | '/invite/$token'
     | '/legal/$doc'
     | '/recipe/$id'
@@ -232,6 +256,8 @@ export interface RootRouteChildren {
   PlanRoute: typeof PlanRoute
   SettingsRoute: typeof SettingsRoute
   ShoppingRoute: typeof ShoppingRoute
+  ApiReadRoute: typeof ApiReadRoute
+  ApiSearchRoute: typeof ApiSearchRoute
   InviteTokenRoute: typeof InviteTokenRoute
   LegalDocRoute: typeof LegalDocRoute
   RecipeIdRoute: typeof RecipeIdRoute
@@ -324,6 +350,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShoppingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/read': {
+      id: '/api/read'
+      path: '/api/read'
+      fullPath: '/api/read'
+      preLoaderRoute: typeof ApiReadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/search': {
+      id: '/api/search'
+      path: '/api/search'
+      fullPath: '/api/search'
+      preLoaderRoute: typeof ApiSearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -368,6 +408,8 @@ const rootRouteChildren: RootRouteChildren = {
   PlanRoute: PlanRoute,
   SettingsRoute: SettingsRoute,
   ShoppingRoute: ShoppingRoute,
+  ApiReadRoute: ApiReadRoute,
+  ApiSearchRoute: ApiSearchRoute,
   InviteTokenRoute: InviteTokenRoute,
   LegalDocRoute: LegalDocRoute,
   RecipeIdRoute: RecipeIdRoute,

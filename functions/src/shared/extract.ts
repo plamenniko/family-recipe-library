@@ -249,9 +249,19 @@ export function recipeFromJsonLd(data: unknown): {
   const stepsRaw = recipe.recipeInstructions;
   const steps: string[] = [];
   const pushStep = (value: unknown) => {
-    if (typeof value === "string" && value.trim()) steps.push(value.trim());
-    else if (value && typeof value === "object" && "text" in value) {
-      const text = String((value as { text: unknown }).text || "").trim();
+    if (typeof value === "string") {
+      const text = value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (text) steps.push(text);
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const record = value as Record<string, unknown>;
+    if (Array.isArray(record.itemListElement)) {
+      record.itemListElement.forEach(pushStep);
+      return;
+    }
+    if (typeof record.text === "string") {
+      const text = record.text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       if (text) steps.push(text);
     }
   };

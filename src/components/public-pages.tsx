@@ -89,7 +89,10 @@ export function LoginPage() {
       <div className="min-h-screen bg-bg">
         <PublicBar />
         <main className="mx-auto max-w-xl px-4">
-          <Notice title={t("configTitle")} body={t("configBody")} />
+          <Notice title={t("openKitchen")} body={t("localNote")} />
+          <Link to="/home" className="mt-4 inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-primary-fg">
+            {t("openKitchen")}
+          </Link>
         </main>
       </div>
     );

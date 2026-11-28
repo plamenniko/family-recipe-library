@@ -108,6 +108,7 @@ const links: { to: string; key: CopyKey; icon: typeof BookOpen }[] = [
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const path = useRouterState({ select: (state) => state.location.pathname });
+  const here = path === "/" ? "/home" : path;
   const account = useAccount();
   const items = account.profile?.role === "owner" ? [...links, { to: "/admin", key: "navAdmin" as const, icon: Shield }] : links;
   return (
@@ -124,7 +125,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 to={item.to}
                 className={cx(
                   "flex min-h-11 items-center gap-2 rounded-2xl px-3 text-sm",
-                  path === item.to ? "bg-accent text-fg" : "text-muted",
+                  here === item.to ? "bg-accent text-fg" : "text-muted",
                 )}
               >
                 <item.icon className="size-4" />
@@ -138,8 +139,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <nav className="fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-surface md:hidden">
         {links.map((item) => (
           <Link key={item.to} to={item.to} className="flex min-h-16 min-w-16 flex-1 flex-col items-center justify-center gap-1 text-xs">
-            <item.icon className={cx("size-5", path === item.to ? "text-primary" : "text-muted")} />
-            <span className={path === item.to ? "text-fg" : "text-muted"}>{t(item.key)}</span>
+            <item.icon className={cx("size-5", here === item.to ? "text-primary" : "text-muted")} />
+            <span className={here === item.to ? "text-fg" : "text-muted"}>{t(item.key)}</span>
           </Link>
         ))}
       </nav>

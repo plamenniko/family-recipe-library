@@ -13,7 +13,7 @@ import { createShareableRecipe, decodeShareLink, encodeShareLink, isSavableRecip
 import { readRecipePage } from "@/lib/read-page";
 import { lookupIngredient, type NutrientLine } from "@/lib/nutrition";
 
-const CATEGORIES = ["Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
+const CATEGORIES = ["Uncategorized", "Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
 const TTS: Record<string, string> = { en: "en-US", pl: "pl-PL", bg: "bg-BG", lt: "lt-LT" };
 
 export function rid(prefix: string) {
@@ -82,7 +82,7 @@ export function blank(): RecipeDoc {
     cookMinutes: null,
     servings: 4,
     difficulty: "easy",
-    category: "Dinner",
+    category: "Uncategorized",
     subcategory: "",
     dietaryTags: [],
     cuisine: "",
@@ -156,6 +156,7 @@ type Book = {
   removeRecipe: (id: string) => Promise<void>;
   saveItems: (items: ShoppingItem[]) => Promise<void>;
   savePlan: (plan: WeekPlan) => Promise<void>;
+  ready: boolean;
 };
 const BookContext = createContext<Book | null>(null);
 export function useBook() {
@@ -170,12 +171,14 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
   const [shared, setShared] = useState<Book["shared"]>([]);
   const [plan, setPlan] = useState<WeekPlan>({});
   const [sync, setSync] = useState<Sync>("local");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let stopRecipes: () => void = () => undefined;
     let stopItems: () => void = () => undefined;
     let stopShared: () => void = () => undefined;
     let cancelled = false;
+    setReady(false);
     void (async () => {
       const cachedRecipes = await idbGet<RecipeDoc[]>(uid, "recipes");
       const cachedItems = await idbGet<ShoppingItem[]>(uid, "shopping");
@@ -183,6 +186,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
       if (!cancelled && cachedRecipes) setRecipes(cachedRecipes);
       if (!cancelled && cachedItems) setItems(cachedItems);
       if (!cancelled && cachedPlan) setPlan(cachedPlan);
+      if (!cancelled) setReady(true);
       if (!navigator.onLine) {
         setSync("offline");
         return;
@@ -286,7 +290,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     await idbSet(uid, "plan", next);
   }
 
-  return <BookContext.Provider value={{ recipes, items, shared, plan, sync, saveRecipe, removeRecipe, saveItems, savePlan }}>{children}</BookContext.Provider>;
+  return <BookContext.Provider value={{ recipes, items, shared, plan, sync, saveRecipe, removeRecipe, saveItems, savePlan, ready }}>{children}</BookContext.Provider>;
 }
 
 function SyncLine() {
@@ -299,6 +303,17 @@ function SyncLine() {
 export function HomePage() {
   const { t } = useI18n();
   const { recipes, shared, saveRecipe } = useBook();
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
   const recent = [...recipes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4);
   const favs = recipes.filter((recipe) => recipe.favourite).slice(0, 4);
   return (
@@ -310,7 +325,7 @@ export function HomePage() {
         </div>
         <Link to="/add" className="inline-flex min-h-11 items-center rounded-full bg-primary px-4 text-primary-fg">{t("navAdd")}</Link>
       </header>
-      {!navigatorOn() && <p className="rounded-2xl bg-accent px-4 py-3 text-sm">{t("offlineBanner")}</p>}
+      {!online && <p className="rounded-2xl bg-accent px-4 py-3 text-sm">{t("offlineBanner")}</p>}
       {recipes.length === 0 && (
         <section className="rounded-3xl bg-surface p-5 shadow-card">
           <p>{t("emptyKitchen")}</p>
@@ -343,10 +358,6 @@ export function HomePage() {
       </section>
     </div>
   );
-}
-
-function navigatorOn() {
-  return typeof navigator === "undefined" ? true : navigator.onLine;
 }
 
 function starter(): RecipeDoc {
@@ -437,6 +448,7 @@ export function AddPage() {
   const [paste, setPaste] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [fixing, setFixing] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const incomingUrl = params.get("url") ?? "";
@@ -505,6 +517,7 @@ export function AddPage() {
                 language: lang,
               }));
               setNote(t("browseGot"));
+              setFixing(false);
             })()
           }
         >
@@ -514,8 +527,8 @@ export function AddPage() {
           <textarea className={`${inputClass} min-h-28 py-3`} value={paste} onChange={(event) => setPaste(event.target.value)} />
         </Field>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" tone="quiet" onClick={() => { applyText(paste, url || null, null, "partial"); setNote(t("failHelp")); }}>{t("parse")}</Button>
-          <Button type="button" tone="quiet" onClick={() => setDraft(blank())}>{t("manual")}</Button>
+          <Button type="button" tone="quiet" onClick={() => { applyText(paste, url || null, null, "partial"); setNote(t("failHelp")); setFixing(false); }}>{t("parse")}</Button>
+          <Button type="button" tone="quiet" onClick={() => { setDraft(blank()); setFixing(true); }}>{t("manual")}</Button>
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line px-4 text-sm">
             {t("photo")}
             <input
@@ -542,17 +555,218 @@ export function AddPage() {
         {error && <p className="text-sm text-danger">{error}</p>}
         {note && <p className="text-sm text-muted">{note}</p>}
       </div>
-      <RecipeEditor
-        recipe={draft}
-        onChange={setDraft}
-        onSave={async () => {
-          const problem = await saveRecipe(draft);
-          if (problem === "empty") setError(t("emptyRecipe"));
-          else if (problem === "image") setError(t("photoTooBig"));
-          else window.location.assign(`${import.meta.env.BASE_URL}recipe/${draft.id}`);
-        }}
-      />
+      {draftReady(draft) && !fixing ? (
+        <ImportReview
+          recipe={draft}
+          onChange={setDraft}
+          onFix={() => setFixing(true)}
+          onSave={() => void saveDraft()}
+        />
+      ) : (
+        <RecipeEditor
+          recipe={draft}
+          onChange={setDraft}
+          onSave={() => void saveDraft()}
+        />
+      )}
     </div>
+  );
+
+  async function saveDraft() {
+    const problem = await saveRecipe(draft);
+    if (problem === "empty") setError(t("emptyRecipe"));
+    else if (problem === "image") setError(t("photoTooBig"));
+    else window.location.assign(`${import.meta.env.BASE_URL}recipe/${draft.id}`);
+  }
+}
+
+function draftReady(recipe: RecipeDoc) {
+  return Boolean(
+    recipe.title.trim() ||
+      recipe.ingredients.some((item) => item.name.trim()) ||
+      recipe.steps.some((step) => step.text.trim()),
+  );
+}
+
+function HighlightedStep({ text, names, onPick }: { text: string; names: string[]; onPick: (name: string) => void }) {
+  const usable = [...names]
+    .map((name) => name.trim())
+    .filter((name) => name.length >= 3)
+    .sort((a, b) => b.length - a.length);
+  if (!usable.length) return <>{text}</>;
+  const pattern = new RegExp(
+    `(${usable
+      .map((name) => {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return name.includes(" ") ? escaped : `\\b${escaped}\\b`;
+      })
+      .join("|")})`,
+    "gi",
+  );
+  const parts = text.split(pattern);
+  return (
+    <>
+      {parts.map((part, index) => {
+        const hit = usable.find((name) => name.toLowerCase() === part.toLowerCase());
+        if (!hit) return <span key={`${part}-${index}`}>{part}</span>;
+        return (
+          <button key={`${part}-${index}`} type="button" className="font-medium text-herb underline decoration-herb/40" onClick={() => onPick(hit)}>
+            {part}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+function NutritionPanel({
+  ingredients,
+  servings,
+}: {
+  ingredients: { name: string; quantity: string | null; unit: string }[];
+  servings: number | null;
+}) {
+  const { t } = useI18n();
+  const [nutrition, setNutrition] = useState<NutrientLine[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const found = nutrition?.filter((line) => line.status === "ok") ?? [];
+  const portions = Math.max(1, servings ?? 1);
+  const per = found.reduce(
+    (sum, line) => ({
+      kcal: sum.kcal + (line.kcal ?? 0),
+      protein: sum.protein + (line.protein ?? 0),
+      carbs: sum.carbs + (line.carbs ?? 0),
+      fat: sum.fat + (line.fat ?? 0),
+    }),
+    { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+  );
+  return (
+    <section className="rounded-3xl bg-surface p-4 shadow-card">
+      <h2 className="font-display text-2xl">{t("nutritionTitle")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("nutritionPer")}</p>
+      <Button
+        className="mt-3"
+        type="button"
+        tone="quiet"
+        onClick={() => {
+          setBusy(true);
+          void (async () => {
+            const lines: NutrientLine[] = [];
+            for (const item of ingredients.filter((row) => row.name.trim())) {
+              lines.push(await lookupIngredient(item.name, item.quantity, item.unit));
+            }
+            setNutrition(lines);
+            setBusy(false);
+          })();
+        }}
+      >
+        {busy ? t("loading") : t("nutritionLook")}
+      </Button>
+      {found.length > 0 && (
+        <p className="mt-4 font-display text-2xl">
+          {Math.round(per.kcal / portions)} {t("nutritionKcal")}
+          <span className="mt-1 block text-base text-muted">
+            {Math.round(per.protein / portions)} g {t("nutritionProtein")} · {Math.round(per.carbs / portions)} g {t("nutritionCarbs")} · {Math.round(per.fat / portions)} g {t("nutritionFat")}
+          </span>
+        </p>
+      )}
+      {nutrition && (
+        <ul className="mt-3 space-y-2 text-sm">
+          {nutrition.map((line) => (
+            <li key={line.name}>
+              <span className="font-medium">{line.name}</span>
+              {line.status === "ok" && (
+                <span> · {line.kcal} {t("nutritionKcal")} · {line.protein} g {t("nutritionProtein")} · {line.carbs} g {t("nutritionCarbs")} · {line.fat} g {t("nutritionFat")}</span>
+              )}
+              {line.status === "missing" && <span className="text-muted"> · {t("nutritionMissing")}</span>}
+              {line.status === "unit" && <span className="text-muted"> · {t("nutritionUnit")}</span>}
+              {line.status === "error" && <span className="text-muted"> · {t("nutritionFail")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ImportReview({
+  recipe,
+  onChange,
+  onFix,
+  onSave,
+}: {
+  recipe: RecipeDoc;
+  onChange: (recipe: RecipeDoc) => void;
+  onFix: () => void;
+  onSave: () => void;
+}) {
+  const { t } = useI18n();
+  const names = recipe.ingredients.map((item) => item.name);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+    >
+      <h1 className="font-display text-4xl">{recipe.title || t("navAdd")}</h1>
+      <section>
+        <h2 className="font-display text-2xl">{t("ingredients")}</h2>
+        <ul className="mt-3 space-y-2">
+          {recipe.ingredients.filter((item) => item.name.trim()).map((item) => (
+            <li key={item.id} id={`ing-${item.id}`} className="flex justify-between gap-3 border-b border-line py-2">
+              <span>{item.name}</span>
+              <span className="text-muted">{[item.quantity, item.unit].filter(Boolean).join(" ")}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h2 className="font-display text-2xl">{t("instructions")}</h2>
+        <ol className="mt-3 space-y-4">
+          {recipe.steps.filter((step) => step.text.trim()).map((step, index) => (
+            <li key={step.id} className="flex gap-3">
+              <span className="w-6 shrink-0 text-muted">{index + 1}</span>
+              <p className="leading-relaxed">
+                <HighlightedStep
+                  text={step.text}
+                  names={names}
+                  onPick={(name) => {
+                    const hit = recipe.ingredients.find((item) => item.name.toLowerCase() === name.toLowerCase());
+                    if (hit) document.getElementById(`ing-${hit.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
+                />
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <NutritionPanel
+        ingredients={recipe.ingredients.map((item) => ({ name: item.name, quantity: item.quantity, unit: item.unit }))}
+        servings={recipe.servings}
+      />
+      <div className="rounded-3xl bg-surface p-4 shadow-card">
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span>{t("cookbook")}</span>
+          <select
+            className="min-h-11 bg-transparent text-right text-muted"
+            value={recipe.category}
+            onChange={(event) => onChange({ ...recipe, category: event.target.value })}
+          >
+            {CATEGORIES.map((item) => (
+              <option key={item} value={item}>
+                {item === "Uncategorized" ? t("uncategorized") : item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button className="mt-3 w-full" type="submit">{t("save")}</Button>
+        <button type="button" className="mt-3 flex min-h-11 w-full items-center justify-center text-sm text-muted" onClick={onFix}>
+          {t("reportMistake")}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -643,7 +857,7 @@ function move(recipe: RecipeDoc, index: number, delta: number, onChange: (recipe
 
 export function RecipePage({ id }: { id: string }) {
   const { t, lang } = useI18n();
-  const { recipes, saveRecipe, removeRecipe, saveItems, items } = useBook();
+  const { recipes, saveRecipe, removeRecipe, saveItems, items, ready } = useBook();
   const recipe = recipes.find((item) => item.id === id);
   const [draft, setDraft] = useState<RecipeDoc | null>(null);
   const [servings, setServings] = useState<number | null>(null);
@@ -652,8 +866,6 @@ export function RecipePage({ id }: { id: string }) {
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState("");
   const [guide, setGuide] = useState<GuideState>(initialGuide());
-  const [nutrition, setNutrition] = useState<NutrientLine[] | null>(null);
-  const [nutritionBusy, setNutritionBusy] = useState(false);
   useEffect(() => {
     if (recipe && servings == null) setServings(recipe.servings);
   }, [recipe, servings]);
@@ -684,6 +896,7 @@ export function RecipePage({ id }: { id: string }) {
     synth.speak(utter);
     return () => synth.cancel();
   }, [guide.nonce, guide.phase, guide.index, guide.rate, lang, lines]);
+  if (!ready) return <p className="text-muted">{t("loading")}</p>;
   if (!recipe) return <Notice title={t("permission")} body={t("closedBody")} />;
   const shared = createShareableRecipe(recipe);
   if (draft) {
@@ -792,43 +1005,14 @@ export function RecipePage({ id }: { id: string }) {
           <a className="mt-2 inline-flex min-h-11 items-center text-herb" href={recipe.sourceUrl} target="_blank" rel="noreferrer">{t("openOriginal")}</a>
         </section>
       )}
-      <section className="rounded-3xl bg-surface p-4 shadow-card">
-        <h2 className="font-display text-2xl">{t("nutritionTitle")}</h2>
-        <p className="mt-2 text-sm text-muted">{t("nutritionNote")}</p>
-        <Button
-          className="mt-3"
-          type="button"
-          tone="quiet"
-          onClick={() => {
-            setNutritionBusy(true);
-            void (async () => {
-              const lines: NutrientLine[] = [];
-              for (const item of recipe.ingredients) {
-                lines.push(await lookupIngredient(item.name, scaleQuantity(item.quantity, factor), item.unit));
-              }
-              setNutrition(lines);
-              setNutritionBusy(false);
-            })();
-          }}
-        >
-          {nutritionBusy ? t("loading") : t("nutritionLook")}
-        </Button>
-        {nutrition && (
-          <ul className="mt-3 space-y-2 text-sm">
-            {nutrition.map((line) => (
-              <li key={line.name}>
-                <span className="font-medium">{line.name}</span>
-                {line.status === "ok" && (
-                  <span> · {line.kcal} {t("nutritionKcal")} · {line.protein} g {t("nutritionProtein")} · {line.carbs} g {t("nutritionCarbs")} · {line.fat} g {t("nutritionFat")}</span>
-                )}
-                {line.status === "missing" && <span className="text-muted"> · {t("nutritionMissing")}</span>}
-                {line.status === "unit" && <span className="text-muted"> · {t("nutritionUnit")}</span>}
-                {line.status === "error" && <span className="text-muted"> · {t("nutritionFail")}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <NutritionPanel
+        ingredients={recipe.ingredients.map((item) => ({
+          name: item.name,
+          quantity: scaleQuantity(item.quantity, factor),
+          unit: item.unit,
+        }))}
+        servings={servings}
+      />
       <section className="rounded-3xl bg-surface p-4 shadow-card">
         <h2 className="font-display text-2xl">{t("sharePreview")}</h2>
         <p className="text-sm text-herb">{t("sourceHidden")}</p>
