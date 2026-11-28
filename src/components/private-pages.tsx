@@ -710,6 +710,9 @@ export function ImportReview({
         onSave();
       }}
     >
+      {recipe.imageData ? (
+        <img src={recipe.imageData} alt="" className="h-56 w-full rounded-3xl object-cover" />
+      ) : null}
       <h1 className="font-display text-4xl">{recipe.title || t("navAdd")}</h1>
       <section>
         <h2 className="font-display text-2xl">{t("ingredients")}</h2>
@@ -914,6 +917,9 @@ export function RecipePage({ id }: { id: string }) {
   }
   return (
     <article className="space-y-5">
+      {recipe.imageData ? (
+        <img src={recipe.imageData} alt="" className="h-64 w-full rounded-3xl object-cover" />
+      ) : null}
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-4xl">{recipe.title}</h1>

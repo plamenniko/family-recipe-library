@@ -12,6 +12,7 @@ export type ReadRecipe = {
   servings: number | null;
   recipeDetected: boolean;
   platform: string;
+  imageUrl: string;
 };
 
 function decode(value: string) {
@@ -36,6 +37,76 @@ function usefulRecipe(title: string, ingredients: { name: string }[], steps: str
   return title.trim().length > 1 && names.length >= 2 && lines.length >= 1;
 }
 
+function metaContent(html: string, key: string) {
+  const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  for (const tag of tags) {
+    const name = /(?:property|name|itemprop)=["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase() ?? "";
+    if (name !== key) continue;
+    const content = /content=["']([^"']+)["']/i.exec(tag)?.[1] ?? "";
+    if (content) return decode(content);
+  }
+  return "";
+}
+
+function firstHttp(value: unknown): string {
+  if (!value) return "";
+  if (typeof value === "string") return /^https?:\/\//i.test(value) ? value : "";
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = firstHttp(item);
+      if (found) return found;
+    }
+    return "";
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return firstHttp(record.url) || firstHttp(record.contentUrl);
+  }
+  return "";
+}
+
+function imageFromRecipe(node: unknown): string {
+  if (!node) return "";
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = imageFromRecipe(item);
+      if (found) return found;
+    }
+    return "";
+  }
+  if (typeof node !== "object") return "";
+  const record = node as Record<string, unknown>;
+  const types = (Array.isArray(record["@type"]) ? record["@type"] : [record["@type"]]).map((item) => String(item).toLowerCase());
+  if (types.includes("recipe")) {
+    const found = firstHttp(record.image);
+    if (found) return found;
+  }
+  if (Array.isArray(record["@graph"])) return imageFromRecipe(record["@graph"]);
+  return "";
+}
+
+function dishImageUrl(html: string, pageUrl: string) {
+  let fromLinked = "";
+  const blocks = [...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const block of blocks) {
+    try {
+      fromLinked = imageFromRecipe(JSON.parse(block[1]));
+      if (fromLinked) break;
+    } catch {
+      /* ignore broken json-ld */
+    }
+  }
+  const raw = fromLinked || metaContent(html, "og:image") || metaContent(html, "twitter:image");
+  if (!raw) return "";
+  try {
+    const url = new URL(raw, pageUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
 export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
   const title = decode(/<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1] ?? "");
   const description = decode(
@@ -54,6 +125,7 @@ export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
     }
   }
   const platform = detectPlatform(pageUrl);
+  const imageUrl = dishImageUrl(html, pageUrl);
   const fromLinked = linked
     ? {
         title: linked.title || title,
@@ -71,6 +143,7 @@ export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
       ...fromLinked,
       recipeDetected: true,
       platform: platform.ok ? platform.platform.label : "",
+      imageUrl,
     };
   }
   const parsed = parseRecipeText(htmlToText(html).slice(0, 20_000));
@@ -87,6 +160,7 @@ export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
       servings: fromLinked?.servings ?? null,
       recipeDetected: true,
       platform: platform.ok ? platform.platform.label : "",
+      imageUrl,
     };
   }
   return {
@@ -100,6 +174,7 @@ export function recipeFromHtml(html: string, pageUrl: string): ReadRecipe {
     servings: fromLinked?.servings ?? null,
     recipeDetected: false,
     platform: platform.ok ? platform.platform.label : "",
+    imageUrl,
   };
 }
 
@@ -188,4 +263,53 @@ export async function searchRecipes(query: string): Promise<RecipeHit[]> {
   const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&format=rss&count=10`;
   const xml = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
   return xml ? hitsFromFeed(xml, phrase) : [];
+}
+
+function shrinkBlob(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      const max = 960;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      URL.revokeObjectURL(url);
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      let quality = 0.72;
+      let data = canvas.toDataURL("image/jpeg", quality);
+      while (data.length > 170_000 && quality > 0.4) {
+        quality -= 0.08;
+        data = canvas.toDataURL("image/jpeg", quality);
+      }
+      resolve(data.length > 180_000 ? null : data);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    image.src = url;
+  });
+}
+
+export async function loadDishPhoto(imageUrl: string): Promise<string | null> {
+  const parsed = validateHttpUrl(imageUrl);
+  if (!parsed.ok || isBlockedFetchHost(parsed.url.hostname)) return null;
+  const target = parsed.url.toString();
+  if (!mayProxy(target)) return null;
+  try {
+    const response = await fetch(`${PROXY}${encodeURIComponent(target)}`, { signal: AbortSignal.timeout(12000) });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    if (blob.size < 64 || blob.size > 8_000_000) return null;
+    return await shrinkBlob(blob);
+  } catch {
+    return null;
+  }
 }

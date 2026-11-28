@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button, Field, inputClass } from "@/components/bits";
 import { useI18n } from "@/lib/i18n";
-import { browserTarget, isSearchPage, readRecipePage, searchRecipes, type ReadRecipe } from "@/lib/read-page";
+import { browserTarget, isSearchPage, loadDishPhoto, readRecipePage, searchRecipes, type ReadRecipe } from "@/lib/read-page";
+import type { RecipeHit } from "@/lib/recipe-search";
 import { blank, ImportReview, RecipeEditor, rid, useBook, type RecipeDoc } from "@/components/private-pages";
 
 export function WebBrowser() {
@@ -15,6 +16,8 @@ export function WebBrowser() {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<RecipeDoc | null>(null);
   const [fixing, setFixing] = useState(false);
+  const [pages, setPages] = useState<RecipeHit[]>([]);
+  const readToken = useRef(0);
 
   function toDraft(recipe: ReadRecipe, sourceUrl: string): RecipeDoc {
     return {
@@ -33,34 +36,25 @@ export function WebBrowser() {
     };
   }
 
-  async function extract(text: string, target: string) {
+  async function readPage(target: string) {
+    const mine = ++readToken.current;
     setBusy(true);
     setNote("");
     setDraft(null);
     setFixing(false);
-    if (target && !isSearchPage(target)) {
-      const recipe = await readRecipePage(target);
+    const recipe = await readRecipePage(target);
+    if (mine !== readToken.current) return;
+    if (!recipe) {
       setBusy(false);
-      if (!recipe) {
-        setNote(t("browseUnread"));
-        return;
-      }
-      setDraft(toDraft(recipe, target));
-      setNote(t("browseGot"));
+      setNote(t("browseUnread"));
       return;
     }
-    const results = await searchRecipes(text);
-    for (const hit of results.slice(0, 4)) {
-      const recipe = await readRecipePage(hit.url);
-      if (recipe) {
-        setDraft(toDraft(recipe, hit.url));
-        setNote(t("browseGot"));
-        setBusy(false);
-        return;
-      }
-    }
+    const imageData = recipe.imageUrl ? await loadDishPhoto(recipe.imageUrl) : null;
+    if (mine !== readToken.current) return;
+    setDraft({ ...toDraft(recipe, target), imageData });
+    setPages([]);
+    setNote(t("browseGot"));
     setBusy(false);
-    setNote(t("browseUnread"));
   }
 
   function open() {
@@ -69,7 +63,25 @@ export function WebBrowser() {
     const target = browserTarget(text);
     if (!target) return;
     setPage(target);
-    void extract(text, target);
+    if (isSearchPage(target)) {
+      readToken.current += 1;
+      setDraft(null);
+      setFixing(false);
+      setBusy(false);
+      setNote("");
+      setPages([]);
+      void searchRecipes(text).then((hits) => {
+        setPages(hits);
+      });
+      return;
+    }
+    void readPage(target);
+  }
+
+  function openHit(url: string) {
+    setQuery(url);
+    setPage(url);
+    void readPage(url);
   }
 
   async function save() {
@@ -94,15 +106,38 @@ export function WebBrowser() {
         </Field>
         <div className="flex gap-2 sm:items-end">
           <Button type="submit">{busy ? t("loading") : t("browseGo")}</Button>
-          {draft && <Button type="button" onClick={() => void save()}>{t("save")}</Button>}
         </div>
       </form>
       {note && <p className="text-sm text-muted">{note}</p>}
       <iframe title={t("browseTitle")} src={page} className="h-[58vh] w-full rounded-3xl border border-line bg-surface" />
+      {!draft && pages.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted">{t("browseOpen")}</p>
+          {pages.map((hit) => (
+            <button
+              key={hit.url}
+              type="button"
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left"
+              onClick={() => openHit(hit.url)}
+            >
+              <span>{hit.title}</span>
+              <span className="shrink-0 text-sm text-muted">{hostOf(hit.url)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {draft && !fixing && (
         <ImportReview recipe={draft} onChange={setDraft} onFix={() => setFixing(true)} onSave={() => void save()} />
       )}
       {draft && fixing && <RecipeEditor recipe={draft} onChange={setDraft} onSave={() => void save()} />}
     </div>
   );
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
