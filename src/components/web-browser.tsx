@@ -105,15 +105,7 @@ export function WebBrowser() {
           const hits = await searchRecipes(text);
           if (mine !== readToken.current) return;
           setPages(hits);
-          if (!hits.length) {
-            setNote(t("webNoResults"));
-            return;
-          }
-          for (const hit of hits) {
-            if (await readPage(hit.url, mine)) return;
-            if (mine !== readToken.current) return;
-          }
-          setNote(t("browseUnread"));
+          setNote(hits.length ? "" : t("webNoResults"));
         } catch {
           if (mine === readToken.current) setNote(t("webNoResults"));
         } finally {

@@ -1,5 +1,5 @@
-import { decodeEntities, hitsFromFeed, searchPhrase, type RecipeHit } from "@/lib/recipe-search";
-import { detectPlatform, isBlockedFetchHost, parseIngredientLine, parseRecipeText, recipeFromJsonLd, validateHttpUrl } from "../../functions/src/shared/extract";
+import { decodeEntities, hitsFromDdg, hitsFromFeed, searchPhrase, type RecipeHit } from "@/lib/recipe-search";
+import { detectPlatform, isBlockedFetchHost, parseRecipeText, recipeFromJsonLd, validateHttpUrl } from "../../functions/src/shared/extract";
 
 export type ReadRecipe = {
   ok: true;
@@ -215,7 +215,6 @@ export function browserTarget(input: string) {
 }
 
 const PROXY = "https://proxy.cors.dev/";
-const MEALS = "https://www.themealdb.com/api/json/v1/1/";
 const PRIVATE_HOSTS = new Set(["youtube", "facebook", "instagram", "tiktok", "pinterest", "x"]);
 
 function mayProxy(pageUrl: string) {
@@ -269,11 +268,6 @@ export async function openRecipePage(pageUrl: string): Promise<{ recipe: ReadRec
     return { recipe: null, embed: "unknown" };
   }
   const target = parsed.url.toString();
-  const mealId = /^https:\/\/www\.themealdb\.com\/meal\/(\d+)$/.exec(target)?.[1];
-  if (mealId) {
-    const recipe = await recipeFromMeal(mealId);
-    return { recipe, embed: "block" };
-  }
   const base = import.meta.env.BASE_URL || "/";
   const readers = [`${base}api/read?url=${encodeURIComponent(target)}`];
   if (mayProxy(target)) readers.push(`${PROXY}${encodeURIComponent(target)}`);
@@ -307,65 +301,21 @@ export async function searchRecipes(query: string): Promise<RecipeHit[]> {
     /* a static copy of the app has no search API */
   }
   const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&format=rss&count=10`;
-  const xml = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
-  const web = xml ? hitsFromFeed(xml.html, phrase) : [];
-  const meals = await mealHits(phrase);
-  const seen = new Set(web.map((hit) => hit.url));
-  return [...web, ...meals.filter((hit) => !seen.has(hit.url))].slice(0, 8);
-}
-
-async function mealHits(phrase: string): Promise<RecipeHit[]> {
-  const word = phrase.replace(/\brecipe\b/gi, "").trim();
-  if (word.length < 3) return [];
-  try {
-    const response = await fetch(`${MEALS}search.php?s=${encodeURIComponent(word)}`, { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return [];
-    const data = (await response.json()) as { meals?: { idMeal?: string; strMeal?: string }[] | null };
-    if (!Array.isArray(data.meals)) return [];
-    return data.meals.slice(0, 8).flatMap((meal) => {
-      if (!meal.idMeal || !meal.strMeal) return [];
-      return [{ title: meal.strMeal, url: `https://www.themealdb.com/meal/${meal.idMeal}` }];
-    });
-  } catch {
-    return [];
-  }
-}
-
-async function recipeFromMeal(id: string): Promise<ReadRecipe | null> {
-  try {
-    const response = await fetch(`${MEALS}lookup.php?i=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { meals?: Record<string, string | null>[] | null };
-    const meal = data.meals?.[0];
-    if (!meal?.strMeal) return null;
-    const ingredients = [];
-    for (let index = 1; index <= 20; index += 1) {
-      const name = (meal[`strIngredient${index}`] || "").trim();
-      const measure = (meal[`strMeasure${index}`] || "").trim();
-      if (!name) continue;
-      ingredients.push(parseIngredientLine(`${measure} ${name}`.trim()));
-    }
-    const steps = (meal.strInstructions || "")
-      .split(/\r?\n+/)
-      .map((line) => line.replace(/^\d+[.)]\s*/, "").trim())
-      .filter((line) => line.length > 2);
-    if (!usefulRecipe(meal.strMeal, ingredients, steps)) return null;
-    return {
-      ok: true,
-      title: meal.strMeal,
-      description: meal.strCategory || "",
-      ingredients: ingredients.filter((item) => item.name),
-      steps,
-      prepMinutes: null,
-      cookMinutes: null,
-      servings: null,
-      recipeDetected: true,
-      platform: "themealdb.com",
-      imageUrl: meal.strMealThumb || "",
-    };
-  } catch {
-    return null;
-  }
+  const ddg = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(phrase)}`;
+  const [bingPage, ddgPage] = await Promise.all([
+    pullHtml(`${PROXY}${encodeURIComponent(bing)}`),
+    pullHtml(`${PROXY}${encodeURIComponent(ddg)}`),
+  ]);
+  const hits = [
+    ...(bingPage ? hitsFromFeed(bingPage.html, phrase) : []),
+    ...(ddgPage ? hitsFromDdg(ddgPage.html, phrase) : []),
+  ];
+  const seen = new Set<string>();
+  return hits.filter((hit) => {
+    if (seen.has(hit.url)) return false;
+    seen.add(hit.url);
+    return true;
+  }).slice(0, 8);
 }
 
 function shrinkBlob(blob: Blob): Promise<string | null> {

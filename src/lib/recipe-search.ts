@@ -81,6 +81,26 @@ function decodeBingUrl(href: string): string {
   return "";
 }
 
+export function hitsFromDdg(html: string, phrase = ""): RecipeHit[] {
+  const hits: RecipeHit[] = [];
+  const seen = new Set<string>();
+  const pattern = /<a[^>]+href="[^"]*uddg=([^"&]+)[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(pattern)) {
+    let url = "";
+    try {
+      url = decodeURIComponent(match[1]);
+    } catch {
+      continue;
+    }
+    const title = decodeEntities(match[2].replace(/<[^>]+>/g, " "));
+    const hit = acceptHit(title, url, seen);
+    if (!hit) continue;
+    hits.push(hit);
+    if (hits.length >= 8) break;
+  }
+  return relevantHits(hits, phrase);
+}
+
 export function hitsFromFeed(body: string, phrase = ""): RecipeHit[] {
   const hits = /<item[\s>]/i.test(body) ? hitsFromRss(body) : hitsFromBing(body);
   return relevantHits(hits, phrase);
