@@ -184,8 +184,6 @@ export function WebBrowser() {
     await navigate({ to: "/recipe/$id", params: { id: draft.id } });
   }
 
-  const googleHref = `https://www.google.com/search?q=${encodeURIComponent(`${(query || "recipe").trim()} recipe`)}`;
-
   return (
     <div className="space-y-4">
       <form
@@ -225,15 +223,12 @@ export function WebBrowser() {
             }}
           />
         </label>
+        {!opened && (
+          <Button type="submit" disabled={busy === "search"}>
+            {t("browseGo")}
+          </Button>
+        )}
       </form>
-
-      {!opened && (
-        <p className="px-2 text-sm">
-          <a className="text-herb underline" href={googleHref} target="_blank" rel="noreferrer">
-            {t("webGoogle")}
-          </a>
-        </p>
-      )}
 
       {!opened && hits === null && busy !== "search" && (
         <div className="px-2 py-16 text-center">
