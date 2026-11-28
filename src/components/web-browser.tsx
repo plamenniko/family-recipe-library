@@ -6,20 +6,37 @@ import { browserTarget, isSearchPage, loadDishPhoto, readRecipePage, searchRecip
 import type { RecipeHit } from "@/lib/recipe-search";
 import { blank, ImportReview, RecipeEditor, rid, useBook, type RecipeDoc } from "@/components/private-pages";
 
+const CATEGORY_RULES: [RegExp, string][] = [
+  [/\bbreakfast\b|\bpancake\b|\boatmeal\b|\bbanitsa\b/, "Breakfast"],
+  [/\bsoup\b|\bstew\b|\bgoulash\b|\bbroth\b/, "Soups"],
+  [/\bsalad\b/, "Salads"],
+  [/\bcake\b|\bcookie\b|\bbrownie\b|\bdessert\b/, "Desserts"],
+  [/\bbread\b|\bbaking\b|\bpastry\b/, "Baking"],
+  [/\bfish\b|\bsalmon\b|\btuna\b|\bcod\b|\bshrimp\b/, "Fish"],
+  [/\bchicken\b|\bbeef\b|\bpork\b|\blamb\b|\bsteak\b/, "Meat"],
+  [/\bdrink\b|\bjuice\b|\bsmoothie\b|\bcocktail\b/, "Drinks"],
+  [/\bvegan\b/, "Vegan"],
+  [/\bvegetarian\b/, "Vegetarian"],
+];
+
 export function WebBrowser() {
   const { t, lang } = useI18n();
   const { saveRecipe } = useBook();
   const navigate = useNavigate();
+  const [stage, setStage] = useState<"menu" | "add" | "search">("menu");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState("https://www.google.com/search?igu=1&q=recipe");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<RecipeDoc | null>(null);
+  const [imported, setImported] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [pages, setPages] = useState<RecipeHit[]>([]);
   const readToken = useRef(0);
 
   function toDraft(recipe: ReadRecipe, sourceUrl: string): RecipeDoc {
+    const blob = `${recipe.title} ${recipe.ingredients.map((item) => item.name).join(" ")}`.toLowerCase();
+    const category = CATEGORY_RULES.find(([pattern]) => pattern.test(blob))?.[1] ?? "Uncategorized";
     return {
       ...blank(),
       title: recipe.title,
@@ -29,6 +46,7 @@ export function WebBrowser() {
       prepMinutes: recipe.prepMinutes,
       cookMinutes: recipe.cookMinutes,
       servings: recipe.servings,
+      category,
       sourceUrl: sourceUrl || null,
       sourcePlatform: recipe.platform,
       extractionStatus: "extracted",
@@ -41,6 +59,7 @@ export function WebBrowser() {
     setBusy(true);
     setNote("");
     setDraft(null);
+    setImported(false);
     setFixing(false);
     const recipe = await readRecipePage(target);
     if (mine !== readToken.current) return;
@@ -52,7 +71,6 @@ export function WebBrowser() {
     const imageData = recipe.imageUrl ? await loadDishPhoto(recipe.imageUrl) : null;
     if (mine !== readToken.current) return;
     setDraft({ ...toDraft(recipe, target), imageData });
-    setPages([]);
     setNote(t("browseGot"));
     setBusy(false);
   }
@@ -66,6 +84,7 @@ export function WebBrowser() {
     if (isSearchPage(target)) {
       readToken.current += 1;
       setDraft(null);
+      setImported(false);
       setFixing(false);
       setBusy(false);
       setNote("");
@@ -90,9 +109,30 @@ export function WebBrowser() {
     if (!problem) void navigate({ to: "/recipe/$id", params: { id: draft.id } });
   }
 
+  if (stage === "menu") {
+    return (
+      <div className="space-y-3">
+        <h1 className="font-display text-4xl">{t("navBrowse")}</h1>
+        <Button className="w-full" type="button" onClick={() => setStage("add")}>{t("addRecipeChoice")}</Button>
+        <Button className="w-full" type="button" tone="quiet" onClick={() => void navigate({ to: "/library", search: { category: "" } })}>{t("cookbook")}</Button>
+      </div>
+    );
+  }
+
+  if (stage === "add") {
+    return (
+      <div className="space-y-3">
+        <button type="button" className="min-h-11 text-sm text-muted" onClick={() => setStage("menu")}>{t("cancel")}</button>
+        <h1 className="font-display text-4xl">{t("addRecipeChoice")}</h1>
+        <Button className="w-full" type="button" onClick={() => setStage("search")}>{t("importWeb")}</Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
-      <h1 className="font-display text-4xl">{t("browseTitle")}</h1>
+      <button type="button" className="min-h-11 text-sm text-muted" onClick={() => { setStage("add"); setDraft(null); setImported(false); }}>{t("cancel")}</button>
+      <h1 className="font-display text-4xl">{t("importWeb")}</h1>
       <p className="text-sm text-muted">{t("browseHint")}</p>
       <form
         className="flex flex-col gap-2 sm:flex-row"
@@ -110,7 +150,13 @@ export function WebBrowser() {
       </form>
       {note && <p className="text-sm text-muted">{note}</p>}
       <iframe title={t("browseTitle")} src={page} className="h-[58vh] w-full rounded-3xl border border-line bg-surface" />
-      {!draft && pages.length > 0 && (
+      {draft && !imported && (
+        <div className="rounded-3xl bg-surface p-4 shadow-card">
+          <p className="text-sm text-herb">{t("browseGot")}</p>
+          <Button className="mt-3 w-full" type="button" onClick={() => setImported(true)}>{t("importFcb")}</Button>
+        </div>
+      )}
+      {!imported && pages.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm text-muted">{t("browseOpen")}</p>
           {pages.map((hit) => (
@@ -126,10 +172,21 @@ export function WebBrowser() {
           ))}
         </div>
       )}
-      {draft && !fixing && (
-        <ImportReview recipe={draft} onChange={setDraft} onFix={() => setFixing(true)} onSave={() => void save()} />
+      {draft && imported && !fixing && (
+        <ImportReview
+          recipe={draft}
+          onChange={setDraft}
+          onFix={() => setFixing(true)}
+          onSave={() => void save()}
+          onCancel={() => { setImported(false); setFixing(false); }}
+        />
       )}
-      {draft && fixing && <RecipeEditor recipe={draft} onChange={setDraft} onSave={() => void save()} />}
+      {draft && imported && fixing && (
+        <div className="space-y-3">
+          <RecipeEditor recipe={draft} onChange={setDraft} onSave={() => void save()} />
+          <Button type="button" tone="quiet" onClick={() => setFixing(false)}>{t("cancel")}</Button>
+        </div>
+      )}
     </div>
   );
 }

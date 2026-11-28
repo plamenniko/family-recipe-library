@@ -694,11 +694,13 @@ export function ImportReview({
   onChange,
   onFix,
   onSave,
+  onCancel,
 }: {
   recipe: RecipeDoc;
   onChange: (recipe: RecipeDoc) => void;
   onFix: () => void;
   onSave: () => void;
+  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   const names = recipe.ingredients.map((item) => item.name);
@@ -766,8 +768,13 @@ export function ImportReview({
         </label>
         <Button className="mt-3 w-full" type="submit">{t("save")}</Button>
         <button type="button" className="mt-3 flex min-h-11 w-full items-center justify-center text-sm text-muted" onClick={onFix}>
-          {t("reportMistake")}
+          {t("edit")}
         </button>
+        {onCancel ? (
+          <button type="button" className="flex min-h-11 w-full items-center justify-center text-sm text-muted" onClick={onCancel}>
+            {t("cancel")}
+          </button>
+        ) : null}
       </div>
     </form>
   );
