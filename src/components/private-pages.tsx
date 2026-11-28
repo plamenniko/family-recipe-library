@@ -689,7 +689,7 @@ function NutritionPanel({
   );
 }
 
-function ImportReview({
+export function ImportReview({
   recipe,
   onChange,
   onFix,
@@ -770,7 +770,7 @@ function ImportReview({
   );
 }
 
-function RecipeEditor({
+export function RecipeEditor({
   recipe,
   onChange,
   onSave,

@@ -1,4 +1,4 @@
-import { decodeEntities, hitsFromBing, searchPhrase, type RecipeHit } from "@/lib/recipe-search";
+import { decodeEntities, hitsFromFeed, searchPhrase, type RecipeHit } from "@/lib/recipe-search";
 import { detectPlatform, isBlockedFetchHost, parseRecipeText, recipeFromJsonLd, validateHttpUrl } from "../../functions/src/shared/extract";
 
 export type ReadRecipe = {
@@ -117,7 +117,7 @@ export function browserTarget(input: string) {
   if (!text) return "";
   const parsed = validateHttpUrl(text);
   if (parsed.ok) return parsed.url.toString();
-  return `https://www.google.com/search?igu=1&q=${encodeURIComponent(text)}`;
+  return `https://www.google.com/search?igu=1&q=${encodeURIComponent(searchPhrase(text))}`;
 }
 
 const PROXY = "https://proxy.cors.dev/";
@@ -185,7 +185,7 @@ export async function searchRecipes(query: string): Promise<RecipeHit[]> {
   } catch {
     /* a static copy of the app has no search API */
   }
-  const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&count=10&setlang=en`;
-  const html = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
-  return html ? hitsFromBing(html) : [];
+  const bing = `https://www.bing.com/search?q=${encodeURIComponent(phrase)}&format=rss&count=10`;
+  const xml = await pullHtml(`${PROXY}${encodeURIComponent(bing)}`);
+  return xml ? hitsFromFeed(xml, phrase) : [];
 }

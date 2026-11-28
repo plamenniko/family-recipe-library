@@ -20,6 +20,14 @@ const SKIP = [
   "ebay.com",
   "mayoclinic.org",
   "medicalnewstoday.com",
+  "ticketmaster.com",
+  "songkick.com",
+  "livenation.com",
+  "stubhub.com",
+  "viagogo.com",
+  "shazam.com",
+  "bandsintown.com",
+  "concertarchives.org",
 ];
 
 const WORD_FIXES: [RegExp, string][] = [
@@ -73,6 +81,58 @@ function decodeBingUrl(href: string): string {
   return "";
 }
 
+export function hitsFromFeed(body: string, phrase = ""): RecipeHit[] {
+  const hits = /<item[\s>]/i.test(body) ? hitsFromRss(body) : hitsFromBing(body);
+  return relevantHits(hits, phrase);
+}
+
+function hitsFromRss(xml: string): RecipeHit[] {
+  const hits: RecipeHit[] = [];
+  const seen = new Set<string>();
+  for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+    const block = match[1];
+    const title = decodeEntities(stripCdata(block.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ""));
+    let url = decodeEntities(stripCdata(block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1] ?? "")).trim();
+    if (!url.startsWith("http")) {
+      url = decodeEntities(block.match(/<link[^>]+href=["']([^"']+)["']/i)?.[1] ?? "");
+    }
+    const hit = acceptHit(title, url, seen);
+    if (!hit) continue;
+    hits.push(hit);
+    if (hits.length >= 8) break;
+  }
+  return orderRecipeHits(hits);
+}
+
+function stripCdata(value: string) {
+  return value.replace(/<!\[CDATA\[|\]\]>/g, "").trim();
+}
+
+function acceptHit(title: string, url: string, seen: Set<string>): RecipeHit | null {
+  if (!url.startsWith("http") || !title || seen.has(url)) return null;
+  let host = "";
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+  if (SKIP.some((item) => host === item || host.endsWith(`.${item}`))) return null;
+  seen.add(url);
+  return { title, url };
+}
+
+export function relevantHits(hits: RecipeHit[], phrase: string) {
+  const words = phrase
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter((word) => word.length >= 3 && word !== "recipe" && word !== "recipes");
+  if (!words.length) return orderRecipeHits(hits);
+  return orderRecipeHits(hits.filter((hit) => {
+    const blob = `${hit.title} ${hit.url}`.toLowerCase();
+    return words.some((word) => blob.includes(word));
+  }));
+}
+
 export function hitsFromBing(html: string): RecipeHit[] {
   const hits: RecipeHit[] = [];
   const seen = new Set<string>();
@@ -80,16 +140,9 @@ export function hitsFromBing(html: string): RecipeHit[] {
   for (const match of html.matchAll(pattern)) {
     const url = decodeBingUrl(match[1]);
     const title = decodeEntities(match[2].replace(/<[^>]+>/g, " "));
-    if (!url.startsWith("http") || !title || seen.has(url)) continue;
-    let host = "";
-    try {
-      host = new URL(url).hostname.replace(/^www\./, "");
-    } catch {
-      continue;
-    }
-    if (SKIP.some((item) => host === item || host.endsWith(`.${item}`))) continue;
-    seen.add(url);
-    hits.push({ title, url });
+    const hit = acceptHit(title, url, seen);
+    if (!hit) continue;
+    hits.push(hit);
     if (hits.length >= 8) break;
   }
   return orderRecipeHits(hits);
