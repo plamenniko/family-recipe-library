@@ -9,13 +9,59 @@ import { publicSiteUrl } from "@/lib/public-config";
 import { guideReduce, initialGuide, speechLines, type GuideState } from "../../functions/src/shared/guide";
 import { parseRecipeText, scaleQuantity, detectPlatform } from "../../functions/src/shared/extract";
 import { aisleFor, mergeShopping, type ShoppingItem } from "../../functions/src/shared/shopping";
-import { createShareableRecipe, isSavableRecipe, type Ingredient, type PrivateRecipe, type Step } from "../../functions/src/shared/share";
+import { createShareableRecipe, decodeShareLink, encodeShareLink, isSavableRecipe, recipeShareText, type Ingredient, type PrivateRecipe, type ShareableRecipe, type Step } from "../../functions/src/shared/share";
+import { lookupIngredient, type NutrientLine } from "@/lib/nutrition";
 
 const CATEGORIES = ["Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
 const TTS: Record<string, string> = { en: "en-US", pl: "pl-PL", bg: "bg-BG", lt: "lt-LT" };
 
 function rid(prefix: string) {
   return `${prefix}_${crypto.randomUUID()}`;
+}
+
+function shareHref(payload: ShareableRecipe) {
+  const base = import.meta.env.BASE_URL || "/";
+  return `${window.location.origin}${base}shared/open#${encodeShareLink(payload)}`;
+}
+
+function shrinkPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const max = 800;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        reject(new Error("image"));
+        return;
+      }
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.72));
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("image"));
+    };
+    image.src = url;
+  });
+}
+
+function weekDates() {
+  const today = new Date();
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + index);
+    const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    return { key, day };
+  });
 }
 
 export type RecipeDoc = PrivateRecipe & {
@@ -64,6 +110,8 @@ function clean(recipe: RecipeDoc, uid: string): RecipeDoc {
   };
 }
 
+const LOCAL_UID = "local";
+
 export function PrivateOnly({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const account = useAccount();
@@ -72,9 +120,12 @@ export function PrivateOnly({ children }: { children: React.ReactNode }) {
   }
   if (account.phase === "unconfigured") {
     return (
-      <div className="min-h-screen bg-bg p-4">
-        <Notice title={t("configTitle")} body={t("configBody")} />
-      </div>
+      <Shell>
+        <Cookbook uid={LOCAL_UID}>
+          <p className="mb-4 text-sm text-muted">{t("localNote")}</p>
+          {children}
+        </Cookbook>
+      </Shell>
     );
   }
   if (account.phase === "signed_out") {
@@ -92,15 +143,18 @@ export function PrivateOnly({ children }: { children: React.ReactNode }) {
   return <Shell><Cookbook uid={account.uid}>{children}</Cookbook></Shell>;
 }
 
+type WeekPlan = Record<string, { breakfast?: string; lunch?: string; dinner?: string }>;
 type Sync = "local" | "synced" | "offline" | "error";
 type Book = {
   recipes: RecipeDoc[];
   items: ShoppingItem[];
   shared: { id: string; payload: ReturnType<typeof createShareableRecipe>; ownerId: string }[];
+  plan: WeekPlan;
   sync: Sync;
   saveRecipe: (recipe: RecipeDoc) => Promise<string | null>;
   removeRecipe: (id: string) => Promise<void>;
   saveItems: (items: ShoppingItem[]) => Promise<void>;
+  savePlan: (plan: WeekPlan) => Promise<void>;
 };
 const BookContext = createContext<Book | null>(null);
 function useBook() {
@@ -113,6 +167,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
   const [recipes, setRecipes] = useState<RecipeDoc[]>([]);
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [shared, setShared] = useState<Book["shared"]>([]);
+  const [plan, setPlan] = useState<WeekPlan>({});
   const [sync, setSync] = useState<Sync>("local");
 
   useEffect(() => {
@@ -123,8 +178,10 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     void (async () => {
       const cachedRecipes = await idbGet<RecipeDoc[]>(uid, "recipes");
       const cachedItems = await idbGet<ShoppingItem[]>(uid, "shopping");
+      const cachedPlan = await idbGet<WeekPlan>(uid, "plan");
       if (!cancelled && cachedRecipes) setRecipes(cachedRecipes);
       if (!cancelled && cachedItems) setItems(cachedItems);
+      if (!cancelled && cachedPlan) setPlan(cachedPlan);
       if (!navigator.onLine) {
         setSync("offline");
         return;
@@ -174,6 +231,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     setSync("local");
     try {
       const mod = await import("@/lib/firebase-client");
+      if (!mod.services()) return null;
       await mod.writeDoc(["recipes", next.id], JSON.parse(JSON.stringify(next)) as Record<string, unknown>);
       setSync("synced");
       return null;
@@ -190,6 +248,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     setSync("local");
     try {
       const mod = await import("@/lib/firebase-client");
+      if (!mod.services()) return;
       await mod.removeDoc(["recipes", id]);
       setSync("synced");
     } catch {
@@ -203,6 +262,7 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     setSync("local");
     try {
       const mod = await import("@/lib/firebase-client");
+      if (!mod.services()) return;
       const loaded = mod.services();
       if (loaded) {
         const { doc, getDoc } = await import("firebase/firestore");
@@ -220,7 +280,12 @@ function Cookbook({ uid, children }: { uid: string; children: React.ReactNode })
     }
   }
 
-  return <BookContext.Provider value={{ recipes, items, shared, sync, saveRecipe, removeRecipe, saveItems }}>{children}</BookContext.Provider>;
+  async function savePlan(next: WeekPlan) {
+    setPlan(next);
+    await idbSet(uid, "plan", next);
+  }
+
+  return <BookContext.Provider value={{ recipes, items, shared, plan, sync, saveRecipe, removeRecipe, saveItems, savePlan }}>{children}</BookContext.Provider>;
 }
 
 function SyncLine() {
@@ -371,6 +436,15 @@ export function AddPage() {
   const [paste, setPaste] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const incomingUrl = params.get("url") ?? "";
+    const text = params.get("text") ?? "";
+    const title = params.get("title") ?? "";
+    if (incomingUrl.startsWith("http")) setUrl(incomingUrl);
+    const caption = [title, text.startsWith("http") ? "" : text].filter(Boolean).join("\n");
+    if (caption) setPaste(caption);
+  }, []);
 
   function applyText(text: string, sourceUrl: string | null, platform: string | null, status: RecipeDoc["extractionStatus"]) {
     const parsed = parseRecipeText(text);
@@ -460,23 +534,17 @@ export function AddPage() {
               className="sr-only"
               onChange={(event) => {
                 const file = event.target.files?.[0];
+                event.target.value = "";
                 if (!file) return;
-                if (file.size > 1_500_000) {
-                  setError(t("photoTooBig"));
-                  return;
-                }
-                const reader = new FileReader();
-                reader.onload = () => {
-                  const image = String(reader.result || "");
-                  void import("@/lib/firebase-client").then(async (mod) => {
-                    const result = await mod.callFn<{ ok: boolean; error?: string; recipe?: { title: string; description: string; ingredients: Ingredient[]; steps: string[] } }>(
-                      "structureRecipe",
-                      { text: `Image recipe. Read only text that is visible.\n${image.slice(0, 12_000)}` },
-                    );
-                    if (!result || result.ok === false || !result.recipe) setError(t("aiMissing"));
-                  });
-                };
-                reader.readAsDataURL(file);
+                void shrinkPhoto(file).then((image) => {
+                  if (image.length > 180_000) {
+                    setError(t("photoTooBig"));
+                    return;
+                  }
+                  setDraft((prev) => ({ ...prev, imageData: image }));
+                  setNote(t("photoNote"));
+                  setError("");
+                }).catch(() => setError(t("photoTooBig")));
               }}
             />
           </label>
@@ -594,6 +662,8 @@ export function RecipePage({ id }: { id: string }) {
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState("");
   const [guide, setGuide] = useState<GuideState>(initialGuide());
+  const [nutrition, setNutrition] = useState<NutrientLine[] | null>(null);
+  const [nutritionBusy, setNutritionBusy] = useState(false);
   useEffect(() => {
     if (recipe && servings == null) setServings(recipe.servings);
   }, [recipe, servings]);
@@ -733,8 +803,64 @@ export function RecipePage({ id }: { id: string }) {
         </section>
       )}
       <section className="rounded-3xl bg-surface p-4 shadow-card">
+        <h2 className="font-display text-2xl">{t("nutritionTitle")}</h2>
+        <p className="mt-2 text-sm text-muted">{t("nutritionNote")}</p>
+        <Button
+          className="mt-3"
+          type="button"
+          tone="quiet"
+          onClick={() => {
+            setNutritionBusy(true);
+            void (async () => {
+              const lines: NutrientLine[] = [];
+              for (const item of recipe.ingredients) {
+                lines.push(await lookupIngredient(item.name, scaleQuantity(item.quantity, factor), item.unit));
+              }
+              setNutrition(lines);
+              setNutritionBusy(false);
+            })();
+          }}
+        >
+          {nutritionBusy ? t("loading") : t("nutritionLook")}
+        </Button>
+        {nutrition && (
+          <ul className="mt-3 space-y-2 text-sm">
+            {nutrition.map((line) => (
+              <li key={line.name}>
+                <span className="font-medium">{line.name}</span>
+                {line.status === "ok" && (
+                  <span> · {line.kcal} {t("nutritionKcal")} · {line.protein} g {t("nutritionProtein")} · {line.carbs} g {t("nutritionCarbs")} · {line.fat} g {t("nutritionFat")}</span>
+                )}
+                {line.status === "missing" && <span className="text-muted"> · {t("nutritionMissing")}</span>}
+                {line.status === "unit" && <span className="text-muted"> · {t("nutritionUnit")}</span>}
+                {line.status === "error" && <span className="text-muted"> · {t("nutritionFail")}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="rounded-3xl bg-surface p-4 shadow-card">
         <h2 className="font-display text-2xl">{t("sharePreview")}</h2>
         <p className="text-sm text-herb">{t("sourceHidden")}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={() => {
+              const text = recipeShareText(shared);
+              const link = shareHref(shared);
+              const send = () => {
+                if (navigator.share) {
+                  void navigator.share({ title: shared.title, text: `${text}\n\n${link}` }).then(() => setMessage(t("shareCopied"))).catch(() => undefined);
+                  return;
+                }
+                void navigator.clipboard.writeText(`${text}\n\n${link}`).then(() => setMessage(t("shareCopied")));
+              };
+              send();
+            }}
+          >
+            {t("shareDevice")}
+          </Button>
+        </div>
         <p className="mt-2 font-medium">{shared.title}</p>
         <ul className="mt-2 text-sm">
           {shared.ingredients.map((item) => <li key={item.name}>{item.quantity ?? t("notSpecified")} {item.unit} {item.name}</li>)}
@@ -799,9 +925,14 @@ export function SharedPage({ id }: { id: string }) {
   const account = useAccount();
   const { shared, saveRecipe } = useBook();
   const item = shared.find((row) => row.id === id);
+  const [opened, setOpened] = useState<ShareableRecipe | null>(null);
   const [body, setBody] = useState("");
-  if (!item) return <Notice title={t("permission")} body={t("closedBody")} />;
-  const payload = item.payload;
+  useEffect(() => {
+    if (id !== "open") return;
+    setOpened(decodeShareLink(window.location.hash.replace(/^#/, "")));
+  }, [id]);
+  const payload = id === "open" ? opened : item?.payload ?? null;
+  if (!payload) return <Notice title={t("permission")} body={t("closedBody")} />;
   return (
     <article className="space-y-4">
       <h1 className="font-display text-4xl">{payload.title}</h1>
@@ -917,6 +1048,65 @@ export function ShoppingPage() {
         );
       })}
       <Button className="mt-4" type="button" tone="quiet" onClick={() => void saveItems(items.filter((item) => !item.checked))}>{t("shopClear")}</Button>
+    </div>
+  );
+}
+
+const SLOTS = ["breakfast", "lunch", "dinner"] as const;
+
+export function PlanPage() {
+  const { t, lang } = useI18n();
+  const { recipes, plan, savePlan, items, saveItems } = useBook();
+  const days = weekDates();
+  const locale = lang === "pl" ? "pl" : lang === "bg" ? "bg" : lang === "lt" ? "lt" : "en";
+  return (
+    <div className="space-y-4">
+      <h1 className="font-display text-4xl">{t("planTitle")}</h1>
+      {recipes.length === 0 && <p className="text-muted">{t("planNone")}</p>}
+      {days.map(({ key, day }) => (
+        <section key={key} className="rounded-3xl bg-surface p-4 shadow-card">
+          <h2 className="font-display text-2xl">{day.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "short" })}</h2>
+          <div className="mt-3 space-y-2">
+            {SLOTS.map((slot) => (
+              <label key={slot} className="block text-sm">
+                {slot}
+                <select
+                  className={`${inputClass} mt-1`}
+                  value={plan[key]?.[slot] ?? ""}
+                  onChange={(event) => {
+                    const next = { ...plan, [key]: { ...plan[key], [slot]: event.target.value || undefined } };
+                    void savePlan(next);
+                  }}
+                >
+                  <option value="">{t("planPick")}</option>
+                  {recipes.map((recipe) => <option key={recipe.id} value={recipe.id}>{recipe.title}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <Button
+            className="mt-3"
+            type="button"
+            tone="quiet"
+            onClick={() => {
+              const ids = new Set(SLOTS.map((slot) => plan[key]?.[slot]).filter(Boolean));
+              const chosen = recipes.filter((recipe) => ids.has(recipe.id));
+              const additions: ShoppingItem[] = chosen.flatMap((recipe) => recipe.ingredients.map((item) => ({
+                id: rid("shop"),
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                aisle: aisleFor(item.name),
+                checked: false,
+                sources: [{ recipeId: recipe.id, recipeTitle: recipe.title, quantity: item.quantity }],
+              })));
+              void saveItems(mergeShopping(items, additions));
+            }}
+          >
+            {t("planShop")}
+          </Button>
+        </section>
+      ))}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   BookOpen,
+  CalendarDays,
   ChefHat,
   Plus,
   Settings,
@@ -97,6 +98,7 @@ const links: { to: string; key: CopyKey; icon: typeof BookOpen }[] = [
   { to: "/library", key: "navLibrary", icon: BookOpen },
   { to: "/add", key: "navAdd", icon: Plus },
   { to: "/shopping", key: "navShop", icon: ShoppingBasket },
+  { to: "/plan", key: "navPlan", icon: CalendarDays },
   { to: "/friends", key: "navFriends", icon: Users },
   { to: "/settings", key: "navSettings", icon: Settings },
 ];
@@ -131,9 +133,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </aside>
         <div className="min-w-0 px-4 pb-28 pt-4 md:pb-10">{children}</div>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-line bg-surface md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-surface md:hidden">
         {links.map((item) => (
-          <Link key={item.to} to={item.to} className="flex min-h-16 flex-col items-center justify-center gap-1 text-xs">
+          <Link key={item.to} to={item.to} className="flex min-h-16 min-w-16 flex-1 flex-col items-center justify-center gap-1 text-xs">
             <item.icon className={cx("size-5", path === item.to ? "text-primary" : "text-muted")} />
             <span className={path === item.to ? "text-fg" : "text-muted"}>{t(item.key)}</span>
           </Link>

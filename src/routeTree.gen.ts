@@ -17,6 +17,7 @@ import { Route as HomeRouteImport } from './routes/home'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PlanRouteImport } from './routes/plan'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShoppingRouteImport } from './routes/shopping'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
@@ -64,6 +65,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlanRoute = PlanRouteImport.update({
+  id: '/plan',
+  path: '/plan',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -104,6 +110,7 @@ export interface FileRoutesByFullPath {
   '/install': typeof InstallRoute
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
+  '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/install': typeof InstallRoute
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
+  '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/install': typeof InstallRoute
   '/library': typeof LibraryRoute
   '/login': typeof LoginRoute
+  '/plan': typeof PlanRoute
   '/settings': typeof SettingsRoute
   '/shopping': typeof ShoppingRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
     | '/install'
     | '/library'
     | '/login'
+    | '/plan'
     | '/settings'
     | '/shopping'
     | '/invite/$token'
@@ -171,6 +181,7 @@ export interface FileRouteTypes {
     | '/install'
     | '/library'
     | '/login'
+    | '/plan'
     | '/settings'
     | '/shopping'
     | '/invite/$token'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
     | '/install'
     | '/library'
     | '/login'
+    | '/plan'
     | '/settings'
     | '/shopping'
     | '/invite/$token'
@@ -204,6 +216,7 @@ export interface RootRouteChildren {
   InstallRoute: typeof InstallRoute
   LibraryRoute: typeof LibraryRoute
   LoginRoute: typeof LoginRoute
+  PlanRoute: typeof PlanRoute
   SettingsRoute: typeof SettingsRoute
   ShoppingRoute: typeof ShoppingRoute
   InviteTokenRoute: typeof InviteTokenRoute
@@ -270,6 +283,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/plan': {
+      id: '/plan'
+      path: '/plan'
+      fullPath: '/plan'
+      preLoaderRoute: typeof PlanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -324,6 +344,7 @@ const rootRouteChildren: RootRouteChildren = {
   InstallRoute: InstallRoute,
   LibraryRoute: LibraryRoute,
   LoginRoute: LoginRoute,
+  PlanRoute: PlanRoute,
   SettingsRoute: SettingsRoute,
   ShoppingRoute: ShoppingRoute,
   InviteTokenRoute: InviteTokenRoute,

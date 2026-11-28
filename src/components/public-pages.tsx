@@ -25,8 +25,8 @@ export function LandingPage() {
             <h1 className="mt-2 font-display text-5xl text-fg md:text-6xl">{t("tagline")}</h1>
             <p className="mt-4 max-w-xl text-lg text-muted">{t("intro")}</p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/login" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-primary-fg">
-                {t("navLogin")}
+              <Link to="/home" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-primary-fg">
+                {t("openKitchen")}
               </Link>
               <Link to="/install" className="inline-flex min-h-11 items-center rounded-full border border-line bg-surface px-5">
                 {t("navInstall")}
@@ -58,13 +58,12 @@ export function LandingPage() {
           </div>
         </section>
         <section className="mt-8">
-          <Notice title={t("closedTitle")} body={t("closedBody")} />
-        </section>
-        {!configured && (
-          <section className="mt-4">
+          {configured ? (
+            <Notice title={t("closedTitle")} body={t("closedBody")} />
+          ) : (
             <Notice title={t("configTitle")} body={t("configBody")} />
-          </section>
-        )}
+          )}
+        </section>
         <footer className="mt-10 flex flex-wrap gap-4 text-sm text-muted">
           <Link to="/legal/$doc" params={{ doc: "privacy" }}>{t("privacyTitle")}</Link>
           <Link to="/legal/$doc" params={{ doc: "terms" }}>{t("termsTitle")}</Link>

@@ -164,3 +164,86 @@ export function isSavableRecipe(recipe: {
     recipe.steps.some((step) => step.text.trim());
   return title.length > 0 && hasBody;
 }
+
+export function encodeShareLink(payload: ShareableRecipe): string {
+  const clean: ShareableRecipe = { ...payload, imageData: null };
+  const bytes = new TextEncoder().encode(JSON.stringify(clean));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function decodeShareLink(token: string): ShareableRecipe | null {
+  try {
+    const pad = token.length % 4 === 0 ? "" : "=".repeat(4 - (token.length % 4));
+    const binary = atob(token.replace(/-/g, "+").replace(/_/g, "/") + pad);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return sanitizeShare(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch {
+    return null;
+  }
+}
+
+function asText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function sanitizeShare(raw: unknown): ShareableRecipe | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const title = asText(row.title);
+  if (!title) return null;
+  const ingredients = Array.isArray(row.ingredients)
+    ? row.ingredients.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const ingredient = item as Record<string, unknown>;
+        const name = asText(ingredient.name);
+        if (!name) return [];
+        return [{
+          name,
+          quantity: ingredient.quantity == null ? null : asText(ingredient.quantity) || null,
+          unit: asText(ingredient.unit),
+          prep: asText(ingredient.prep),
+          optional: Boolean(ingredient.optional),
+        }];
+      })
+    : [];
+  const steps = Array.isArray(row.steps)
+    ? row.steps.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const step = item as Record<string, unknown>;
+        const text = asText(step.text);
+        if (!text) return [];
+        return [{ text, note: asText(step.note) }];
+      })
+    : [];
+  return {
+    title,
+    description: asText(row.description),
+    ingredients,
+    steps,
+    prepMinutes: asNumber(row.prepMinutes),
+    cookMinutes: asNumber(row.cookMinutes),
+    totalMinutes: asNumber(row.totalMinutes),
+    servings: asNumber(row.servings),
+    difficulty: asText(row.difficulty),
+    category: asText(row.category),
+    subcategory: asText(row.subcategory),
+    dietaryTags: Array.isArray(row.dietaryTags) ? row.dietaryTags.map((tag) => asText(tag)).filter(Boolean) : [],
+    cuisine: asText(row.cuisine),
+    language: asText(row.language) || "en",
+    imageData: null,
+  };
+}
+
+export function recipeShareText(payload: ShareableRecipe): string {
+  const ingredients = payload.ingredients.map((item) =>
+    [item.quantity ?? "", item.unit, item.name].filter(Boolean).join(" "),
+  );
+  const steps = payload.steps.map((step, index) => `${index + 1}. ${step.text}`);
+  return [payload.title, payload.description, "", ...ingredients, "", ...steps].filter((line) => line !== undefined).join("\n").trim();
+}
