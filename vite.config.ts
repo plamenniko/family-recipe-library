@@ -142,6 +142,44 @@ function authPopupPlugin(): Plugin {
   };
 }
 
+function readPagePlugin(): Plugin {
+  return {
+    name: "frl-read-page",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const raw = req.url ?? "";
+        if (!raw.startsWith("/api/read")) return next();
+        try {
+          const target = new URL(raw, "http://127.0.0.1").searchParams.get("url") ?? "";
+          const page = new URL(target);
+          if (page.protocol !== "http:" && page.protocol !== "https:") throw new Error("bad");
+          const host = page.hostname.toLowerCase();
+          if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || /^(127\.|10\.|0\.|192\.168\.|169\.254\.)/.test(host)) {
+            throw new Error("bad");
+          }
+          const response = await fetch(page, {
+            redirect: "follow",
+            signal: AbortSignal.timeout(8000),
+            headers: { "user-agent": "FamilyRecipeLibrary/1.0 (recipe text only; no media download)" },
+          });
+          const type = response.headers.get("content-type") || "";
+          if (type.startsWith("video/") || type.startsWith("audio/")) {
+            res.statusCode = 415;
+            res.end("media");
+            return;
+          }
+          const text = (await response.text()).slice(0, 400_000);
+          res.setHeader("content-type", "text/html; charset=utf-8");
+          res.end(text);
+        } catch {
+          res.statusCode = 400;
+          res.end("unreadable");
+        }
+      });
+    },
+  };
+}
+
 const pages = process.env.GITHUB_PAGES === "1";
 
 // `0.0.0.0:8080` is the live-preview contract — don't change host/port.
@@ -164,6 +202,7 @@ export default defineConfig(({ command, isPreview }) => ({
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.
     authPopupPlugin(),
+    readPagePlugin(),
     // Dev-only /__app-env, read by scripts/check-auth-invariant.mjs.
     appEnvPlugin(),
     // PWA head + ?install=1 tutorial page; runs before Start/Nitro.

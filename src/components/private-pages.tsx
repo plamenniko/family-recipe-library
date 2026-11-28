@@ -10,12 +10,13 @@ import { guideReduce, initialGuide, speechLines, type GuideState } from "../../f
 import { parseRecipeText, scaleQuantity, detectPlatform } from "../../functions/src/shared/extract";
 import { aisleFor, mergeShopping, type ShoppingItem } from "../../functions/src/shared/shopping";
 import { createShareableRecipe, decodeShareLink, encodeShareLink, isSavableRecipe, recipeShareText, type Ingredient, type PrivateRecipe, type ShareableRecipe, type Step } from "../../functions/src/shared/share";
+import { readRecipePage } from "@/lib/read-page";
 import { lookupIngredient, type NutrientLine } from "@/lib/nutrition";
 
 const CATEGORIES = ["Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
 const TTS: Record<string, string> = { en: "en-US", pl: "pl-PL", bg: "bg-BG", lt: "lt-LT" };
 
-function rid(prefix: string) {
+export function rid(prefix: string) {
   return `${prefix}_${crypto.randomUUID()}`;
 }
 
@@ -68,7 +69,7 @@ export type RecipeDoc = PrivateRecipe & {
   translations?: Record<string, { title: string; description: string }>;
 };
 
-function blank(): RecipeDoc {
+export function blank(): RecipeDoc {
   const now = new Date().toISOString();
   return {
     id: rid("rec"),
@@ -157,7 +158,7 @@ type Book = {
   savePlan: (plan: WeekPlan) => Promise<void>;
 };
 const BookContext = createContext<Book | null>(null);
-function useBook() {
+export function useBook() {
   const book = useContext(BookContext);
   if (!book) throw new Error("cookbook");
   return book;
@@ -475,27 +476,15 @@ export function AddPage() {
           onClick={() =>
             void (async () => {
               setError("");
+              setNote("");
               const platform = detectPlatform(url);
               if (!platform.ok) {
                 setError(t("invalidUrl"));
                 return;
               }
-              const mod = await import("@/lib/firebase-client");
-              const result = await mod.callFn<{
-                ok: boolean;
-                error?: string;
-                title?: string;
-                description?: string;
-                ingredients?: Ingredient[];
-                steps?: string[];
-                prepMinutes?: number | null;
-                cookMinutes?: number | null;
-                servings?: number | null;
-                recipeDetected?: boolean;
-              }>("extractFromUrl", { url });
-              if (!result || result.ok === false) {
-                const code = result && "error" in result ? String(result.error) : "fetch_failed";
-                setError(code.includes("video") ? t("videoBlocked") : code.includes("invalid") ? t("invalidUrl") : t("fetchFailed"));
+              const result = await readRecipePage(url);
+              if (!result) {
+                setError(t("fetchFailed"));
                 setDraft((prev) => ({ ...prev, sourceUrl: url, sourcePlatform: platform.platform.label, extractionStatus: "failed" }));
                 return;
               }
@@ -503,18 +492,19 @@ export function AddPage() {
                 ...prev,
                 title: result.title || prev.title,
                 description: result.description || prev.description,
-                ingredients: result.ingredients?.length
-                  ? result.ingredients.map((item) => ({ ...item, id: rid("ing"), optional: false, quantity: item.quantity }))
+                ingredients: result.ingredients.length
+                  ? result.ingredients.map((item) => ({ ...item, id: rid("ing"), optional: false }))
                   : prev.ingredients,
-                steps: result.steps?.length ? result.steps.map((step) => ({ id: rid("step"), text: step, note: "" })) : prev.steps,
-                prepMinutes: result.prepMinutes ?? null,
-                cookMinutes: result.cookMinutes ?? null,
+                steps: result.steps.length ? result.steps.map((step) => ({ id: rid("step"), text: step, note: "" })) : prev.steps,
+                prepMinutes: result.prepMinutes,
+                cookMinutes: result.cookMinutes,
                 servings: result.servings ?? prev.servings,
                 sourceUrl: url,
-                sourcePlatform: platform.platform.label,
-                extractionStatus: result.recipeDetected ? "extracted" : "partial",
+                sourcePlatform: result.platform || platform.platform.label,
+                extractionStatus: "extracted",
+                language: lang,
               }));
-              if (!result.recipeDetected) setNote(t("failHelp"));
+              setNote(t("browseGot"));
             })()
           }
         >

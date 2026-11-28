@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AddRouteImport } from './routes/add'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as BrowseRouteImport } from './routes/browse'
 import { Route as FriendsRouteImport } from './routes/friends'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as InstallRouteImport } from './routes/install'
@@ -38,6 +39,11 @@ const AddRoute = AddRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BrowseRoute = BrowseRouteImport.update({
+  id: '/browse',
+  path: '/browse',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FriendsRoute = FriendsRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/add': typeof AddRoute
   '/admin': typeof AdminRoute
+  '/browse': typeof BrowseRoute
   '/friends': typeof FriendsRoute
   '/home': typeof HomeRoute
   '/install': typeof InstallRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/add': typeof AddRoute
   '/admin': typeof AdminRoute
+  '/browse': typeof BrowseRoute
   '/friends': typeof FriendsRoute
   '/home': typeof HomeRoute
   '/install': typeof InstallRoute
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/add': typeof AddRoute
   '/admin': typeof AdminRoute
+  '/browse': typeof BrowseRoute
   '/friends': typeof FriendsRoute
   '/home': typeof HomeRoute
   '/install': typeof InstallRoute
@@ -159,6 +168,7 @@ export interface FileRouteTypes {
     | '/'
     | '/add'
     | '/admin'
+    | '/browse'
     | '/friends'
     | '/home'
     | '/install'
@@ -176,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/add'
     | '/admin'
+    | '/browse'
     | '/friends'
     | '/home'
     | '/install'
@@ -193,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/add'
     | '/admin'
+    | '/browse'
     | '/friends'
     | '/home'
     | '/install'
@@ -211,6 +223,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AddRoute: typeof AddRoute
   AdminRoute: typeof AdminRoute
+  BrowseRoute: typeof BrowseRoute
   FriendsRoute: typeof FriendsRoute
   HomeRoute: typeof HomeRoute
   InstallRoute: typeof InstallRoute
@@ -246,6 +259,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/browse': {
+      id: '/browse'
+      path: '/browse'
+      fullPath: '/browse'
+      preLoaderRoute: typeof BrowseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/friends': {
@@ -339,6 +359,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AddRoute: AddRoute,
   AdminRoute: AdminRoute,
+  BrowseRoute: BrowseRoute,
   FriendsRoute: FriendsRoute,
   HomeRoute: HomeRoute,
   InstallRoute: InstallRoute,

@@ -233,6 +233,16 @@ const en = {
   shareDevice: "Share the recipe text",
   shareCopied: "Copied. Family get the recipe text only, not the original page.",
   photoNote: "The photo is saved on the recipe. The words in the picture are not read here. Type them, or paste the caption.",
+  navBrowse: "Web",
+  browseTitle: "Find a recipe",
+  browseHint: "Paste a recipe link, or search and then paste the result. The app reads the ingredients and steps. You save that recipe into your library, not the web page.",
+  browsePlaceholder: "Search, or paste a recipe link",
+  browseGo: "Open",
+  browseRead: "Read the recipe",
+  browseSaveLibrary: "Save to library",
+  browseNeedRecipe: "That is a search page. Paste the recipe link itself.",
+  browseUnread: "No recipe was found on that page. Nothing was saved.",
+  browseGot: "Read from the page. Check it, then save it to your library.",
 };
 
 export type CopyKey = keyof typeof en;
