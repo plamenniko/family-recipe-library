@@ -264,6 +264,7 @@ const en = {
   webStructure: "Use this text",
   webGoogle: "Open this search on Google",
   frameBlocked: "This site does not allow its page to be shown here.",
+  webNoResults: "No recipes found. Try another name.",
   noDishPhoto: "No dish photo on this page",
   addSheetRecipe: "Add a recipe",
   addSheetRecipeHint: "Search the web, or paste a link",

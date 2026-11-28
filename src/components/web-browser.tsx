@@ -56,21 +56,23 @@ export function WebBrowser() {
     };
   }
 
-  async function readPage(target: string) {
-    const mine = ++readToken.current;
+  async function readPage(target: string, token?: number): Promise<boolean> {
+    const mine = token ?? ++readToken.current;
     setBusy(true);
     setNote("");
     setDraft(null);
     setImported(false);
     setFixing(false);
+    setPage("");
     const opened = await openRecipePage(target);
-    if (mine !== readToken.current) return;
+    if (mine !== readToken.current) return false;
     setEmbed(opened.embed);
-    setPage(opened.embed === "block" ? "" : target);
     if (!opened.recipe) {
-      setBusy(false);
-      setNote(t("browseUnread"));
-      return;
+      if (token === undefined) {
+        setBusy(false);
+        setNote(t("browseUnread"));
+      }
+      return false;
     }
     const recipe = opened.recipe;
     setDraft({ ...toDraft(recipe, target), imageData: null });
@@ -78,8 +80,9 @@ export function WebBrowser() {
     setNote("");
     setBusy(false);
     const imageData = recipe.imageUrl ? (await loadDishPhoto(recipe.imageUrl)) || recipe.imageUrl : null;
-    if (mine !== readToken.current) return;
+    if (mine !== readToken.current) return true;
     if (imageData) setDraft((prev) => (prev ? { ...prev, imageData } : prev));
+    return true;
   }
 
   function open() {
@@ -87,29 +90,42 @@ export function WebBrowser() {
     if (!text) return;
     const target = browserTarget(text);
     if (!target) return;
-    setPage(isSearchPage(target) ? target : "");
-    setEmbed(isSearchPage(target) ? "unknown" : "idle");
+    setPage("");
+    setEmbed("idle");
     if (isSearchPage(target)) {
-      readToken.current += 1;
+      const mine = ++readToken.current;
       setDraft(null);
       setImported(false);
       setFixing(false);
       setNote("");
       setPages([]);
       setBusy(true);
-      void searchRecipes(text)
-        .then((hits) => {
+      void (async () => {
+        try {
+          const hits = await searchRecipes(text);
+          if (mine !== readToken.current) return;
           setPages(hits);
-        })
-        .catch(() => setPages([]))
-        .finally(() => setBusy(false));
+          if (!hits.length) {
+            setNote(t("webNoResults"));
+            return;
+          }
+          for (const hit of hits) {
+            if (await readPage(hit.url, mine)) return;
+            if (mine !== readToken.current) return;
+          }
+          setNote(t("browseUnread"));
+        } catch {
+          if (mine === readToken.current) setNote(t("webNoResults"));
+        } finally {
+          if (mine === readToken.current) setBusy(false);
+        }
+      })();
       return;
     }
     void readPage(target);
   }
 
   function openHit(url: string) {
-    setQuery(url);
     setPage("");
     setEmbed("unknown");
     setDraft(null);
@@ -164,7 +180,7 @@ export function WebBrowser() {
       </form>
       {note && <p className="text-sm text-muted">{note}</p>}
       {busy && <p className="text-sm text-muted">{t("webReading")}</p>}
-      {!imported && pages.length > 0 && (
+      {pages.length > 0 && (
         <div className="space-y-2">
           <p className="text-sm text-muted">{t("webResults")}</p>
           {pages.map((hit) => (
@@ -211,7 +227,7 @@ export function WebBrowser() {
           <Button type="button" tone="quiet" onClick={() => setFixing(false)}>{t("cancel")}</Button>
         </div>
       )}
-      {page && embed !== "block" && (
+      {page && embed === "allow" && !imported && (
         <iframe
           ref={frameRef}
           title={t("browseTitle")}
