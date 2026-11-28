@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/read")({
           if (type.startsWith("video/") || type.startsWith("audio/")) {
             return new Response("media", { status: 415 });
           }
-          const html = (await response.text()).slice(0, 400_000);
+          const html = (await response.text()).slice(0, 1_200_000);
           return new Response(html, {
             headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
           });

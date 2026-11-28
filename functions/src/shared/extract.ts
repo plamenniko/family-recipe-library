@@ -86,6 +86,7 @@ export function parseIngredientLine(line: string): {
 } {
   let text = line.trim().replace(/^[-*•]\s*/, "");
   text = text.replace(/½/g, "1/2").replace(/¼/g, "1/4").replace(/¾/g, "3/4");
+  text = text.replace(/\s*\(\s*,\s*/g, ", ").replace(/\)\s*\)/g, ")");
   if (!text) return { name: "", quantity: null, unit: "", prep: "" };
   const lead = /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+[.,]\d+|\d+)\s*(.*)$/.exec(text);
   if (!lead) {
@@ -245,13 +246,20 @@ export function recipeFromJsonLd(data: unknown): {
     return type === "Recipe" || (Array.isArray(type) && type.includes("Recipe"));
   });
   if (!recipe) return null;
-  const ingredientLines = Array.isArray(recipe.recipeIngredient) ? recipe.recipeIngredient : [];
+  const ingredientLines = Array.isArray(recipe.recipeIngredient)
+    ? recipe.recipeIngredient
+    : typeof recipe.recipeIngredient === "string"
+      ? recipe.recipeIngredient.split(/\n+/)
+      : [];
   const stepsRaw = recipe.recipeInstructions;
   const steps: string[] = [];
   const pushStep = (value: unknown) => {
     if (typeof value === "string") {
-      const text = value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      if (text) steps.push(text);
+      const parts = value
+        .split(/\n+/)
+        .map((line) => line.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      steps.push(...parts);
       return;
     }
     if (!value || typeof value !== "object") return;

@@ -134,7 +134,12 @@ export function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
         </aside>
-        <div className="min-w-0 px-4 pb-28 pt-4 md:pb-10">{children}</div>
+        <div className="min-w-0 px-4 pb-28 pt-4 md:pb-10">
+          <div className="mb-3 flex justify-end">
+            <LangSwitch />
+          </div>
+          {children}
+        </div>
       </div>
       <nav className="fixed inset-x-0 bottom-0 z-20 flex overflow-x-auto border-t border-line bg-surface md:hidden">
         {links.map((item) => (

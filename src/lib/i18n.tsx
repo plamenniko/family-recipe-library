@@ -235,7 +235,7 @@ const en = {
   photoNote: "The photo is saved on the recipe. The words in the picture are not read here. Type them, or paste the caption.",
   navBrowse: "Web",
   browseTitle: "Find a recipe",
-  browseHint: "Search opens Google. Open a recipe for import.",
+  browseHint: "Type a dish, or paste a recipe link. The ingredients and steps open here, ready to save.",
   browsePlaceholder: "Search, or paste a recipe link",
   browseGo: "Find",
   browseRead: "Read the recipe",
@@ -253,6 +253,19 @@ const en = {
   reportMistake: "Report mistake",
   instructions: "Instructions",
   nutritionPer: "Per 1 serving, counting only the foods that were found. Anything not in grams, or missing from the database, is left out.",
+  webImport: "Import recipe",
+  webResults: "Results",
+  webEdit: "Edit recipe",
+  webCancel: "Cancel",
+  webSheetSave: "Save",
+  webFailed: "That page did not include a recipe. Try another result, or paste the ingredients and steps below.",
+  webReading: "Reading the recipe…",
+  webPasteHint: "Paste the ingredients and steps, one line each",
+  webStructure: "Use this text",
+  webGoogle: "Open this search on Google",
+  addSheetRecipe: "Add a recipe",
+  addSheetRecipeHint: "Search the web, or paste a link",
+  addSheetBook: "Add a cookbook",
 };
 
 export type CopyKey = keyof typeof en;

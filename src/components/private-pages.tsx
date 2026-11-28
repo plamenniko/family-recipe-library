@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Heart, Play, Pause, Square, SkipBack, SkipForward, Repeat } from "lucide-react";
+import { Heart, Play, Pause, Square, SkipBack, SkipForward, Repeat, Plus } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Button, Field, inputClass, LangSwitch, Notice, Shell } from "@/components/bits";
 import { useAccount } from "@/lib/account";
@@ -13,7 +13,7 @@ import { createShareableRecipe, decodeShareLink, encodeShareLink, isSavableRecip
 import { readRecipePage } from "@/lib/read-page";
 import { lookupIngredient, type NutrientLine } from "@/lib/nutrition";
 
-const CATEGORIES = ["Uncategorized", "Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
+export const CATEGORIES = ["Uncategorized", "Breakfast", "Lunch", "Dinner", "Desserts", "Cakes", "Soups", "Salads", "Meat", "Fish", "Vegetarian", "Vegan", "Baking", "Snacks", "Drinks", "Traditional", "Other"];
 const TTS: Record<string, string> = { en: "en-US", pl: "pl-PL", bg: "bg-BG", lt: "lt-LT" };
 
 export function rid(prefix: string) {
@@ -304,6 +304,7 @@ export function HomePage() {
   const { t } = useI18n();
   const { recipes, shared, saveRecipe } = useBook();
   const [online, setOnline] = useState(true);
+  const [sheet, setSheet] = useState(false);
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine);
     sync();
@@ -323,8 +324,23 @@ export function HomePage() {
           <h1 className="font-display text-4xl">{t("kitchenHello")}</h1>
           <SyncLine />
         </div>
-        <Link to="/add" className="inline-flex min-h-11 items-center rounded-full bg-primary px-4 text-primary-fg">{t("navAdd")}</Link>
+        <button type="button" className="inline-flex size-12 items-center justify-center rounded-full bg-primary text-primary-fg" onClick={() => setSheet(true)} aria-label={t("addSheetRecipe")}>
+          <Plus className="size-6" />
+        </button>
       </header>
+      {sheet && (
+        <div className="fixed inset-0 z-30 flex items-end bg-fg/30 md:items-center md:justify-center" onClick={() => setSheet(false)}>
+          <div className="w-full space-y-3 rounded-t-3xl bg-bg p-4 pb-24 md:max-w-md md:rounded-3xl md:pb-4" onClick={(event) => event.stopPropagation()}>
+            <Link to="/browse" className="block rounded-3xl bg-surface p-4 shadow-card" onClick={() => setSheet(false)}>
+              <span className="font-display text-2xl">{t("addSheetRecipe")}</span>
+              <span className="mt-1 block text-sm text-muted">{t("addSheetRecipeHint")}</span>
+            </Link>
+            <Link to="/library" search={{ category: "" }} className="block rounded-3xl bg-surface p-4 shadow-card" onClick={() => setSheet(false)}>
+              <span className="font-display text-2xl">{t("addSheetBook")}</span>
+            </Link>
+          </div>
+        </div>
+      )}
       {!online && <p className="rounded-2xl bg-accent px-4 py-3 text-sm">{t("offlineBanner")}</p>}
       {recipes.length === 0 && (
         <section className="rounded-3xl bg-surface p-5 shadow-card">
@@ -957,7 +973,7 @@ export function RecipePage({ id }: { id: string }) {
           {recipe.ingredients.map((item) => (
             <li key={item.id} className="flex items-center gap-2">
               <input type="checkbox" checked={Boolean(picked[item.id])} onChange={(e) => setPicked({ ...picked, [item.id]: e.target.checked })} />
-              <span>{scaleQuantity(item.quantity, factor) ?? t("notSpecified")} {item.unit} {item.name}</span>
+              <span>{scaleQuantity(item.quantity, factor) ?? t("notSpecified")} {item.unit} {item.name}{item.prep ? `, ${item.prep}` : ""}</span>
             </li>
           ))}
         </ul>
