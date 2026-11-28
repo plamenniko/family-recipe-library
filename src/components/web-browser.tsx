@@ -87,23 +87,21 @@ export function WebBrowser() {
     if (!text) return;
     const target = browserTarget(text);
     if (!target) return;
-    setPage("");
-    setEmbed("idle");
+    setPage(isSearchPage(target) ? target : "");
+    setEmbed(isSearchPage(target) ? "unknown" : "idle");
     if (isSearchPage(target)) {
       readToken.current += 1;
       setDraft(null);
       setImported(false);
       setFixing(false);
-      setBusy(false);
       setNote("");
       setPages([]);
       setBusy(true);
       void searchRecipes(text)
         .then((hits) => {
           setPages(hits);
-          if (!hits.length) setNote(t("browseUnread"));
         })
-        .catch(() => setNote(t("browseUnread")))
+        .catch(() => setPages([]))
         .finally(() => setBusy(false));
       return;
     }
@@ -221,7 +219,7 @@ export function WebBrowser() {
           className="h-[42vh] w-full rounded-3xl border border-line bg-surface"
           onLoad={() => {
             const frame = frameRef.current;
-            if (!frame || !page) return;
+            if (!frame || !page || isSearchPage(page)) return;
             try {
               const href = frame.contentWindow?.location.href ?? "";
               if (!href || href === "about:blank") setEmbed("block");
